@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""توليد أيقونات الفحام للنقل الجامعي: حافلة على خط طريق متقطع بليون—إدلب، أخضر صنوبري."""
+"""توليد أيقونات الفحام للنقل الجامعي: حافلة على خط طريق متقطع بليون—إدلب، كحلي وأزرق سماوي وكهرماني."""
 from PIL import Image, ImageDraw
 import os
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-PINE, EMERALD, MINT, SAND, CORAL, WHITE = "#07332F", "#0E7C66", "#D9F2E6", "#F6EBD9", "#FF7A45", "#FFFFFF"
+PINE, EMERALD, MINT, SAND, CORAL, WHITE = "#0A1730", "#1D6FE0", "#BAE6FD", "#F8FAFE", "#F59E0B", "#FFFFFF"
 
 
 def draw(size, maskable=False):
@@ -13,7 +13,7 @@ def draw(size, maskable=False):
     d = ImageDraw.Draw(img, "RGBA")
     pad = s * (0.20 if maskable else 0.10)
     # هالة كهرمانية
-    d.ellipse([s * 0.55, -s * 0.35, s * 1.25, s * 0.35], fill=(255, 122, 69, 70))
+    d.ellipse([s * 0.55, -s * 0.35, s * 1.25, s * 0.35], fill=(56, 189, 248, 80))
     # خط الطريق المتقطع
     import math
     pts = []
@@ -45,7 +45,7 @@ def draw(size, maskable=False):
     # عجلات
     for fx in (0.32, 0.68):
         cx, cy, r = s * fx, by1 + s * 0.012, s * 0.055
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill="#0B1F1C")
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill="#060D1F")
         r2 = s * 0.024
         d.ellipse([cx - r2, cy - r2, cx + r2, cy + r2], fill=MINT)
     return img.resize((size, size), Image.LANCZOS)

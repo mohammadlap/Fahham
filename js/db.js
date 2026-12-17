@@ -170,23 +170,43 @@ const DB = {
   async init() {
     if (this.demo) { Demo.load(); this.user = Demo.me(); return this.user; }
     this.sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
-      auth: { flowType: "pkce", detectSessionInUrl: true, persistSession: true },
+      auth: { flowType: "pkce", detectSessionInUrl: true, persistSession: true, autoRefreshToken: true },
+    });
+    /* مستمع حيّ لتغيّر الجلسة: الخروج/الدخول/استعادة كلمة السر ينعكس فوراً على الواجهة */
+    this.sb.auth.onAuthStateChange(async (event, session) => {
+      if (event === "PASSWORD_RECOVERY") {
+        this.recovery = true;
+        if (this.onAuthChange) this.onAuthChange("recovery");
+        return;
+      }
+      if (event === "SIGNED_OUT") {
+        this.user = null;
+        if (this.onAuthChange) this.onAuthChange("signed-out");
+        return;
+      }
+      if ((event === "SIGNED_IN" || event === "TOKEN_REFRESHED") && session && !this.user) {
+        this.user = await this.ensureProfile(session.user);
+        if (this.onAuthChange) this.onAuthChange("signed-in");
+      }
     });
     const { data } = await this.sb.auth.getSession();
-    if (data.session) {
-      this.user = await this.fetchProfile(data.session.user.id);
-      if (!this.user) {
-        /* احتياط: إن تأخر تريغر إنشاء الملف، أنشئه من بيانات Google */
-        const m = data.session.user.user_metadata || {};
-        const { data: created } = await this.sb.from("profiles").insert({
-          id: data.session.user.id,
-          full_name: m.full_name || m.name || "راكب",
-          avatar_url: m.avatar_url || m.picture || null,
-        }).select().single();
-        this.user = created || null;
-      }
-    }
+    if (data.session) this.user = await this.ensureProfile(data.session.user);
     return this.user;
+  },
+
+  /* جلب الملف أو إنشاؤه من بيانات الحساب (Google أو بريد) إن تأخر التريغر */
+  async ensureProfile(authUser) {
+    let profile = await this.fetchProfile(authUser.id);
+    if (!profile) {
+      const m = authUser.user_metadata || {};
+      const { data: created } = await this.sb.from("profiles").insert({
+        id: authUser.id,
+        full_name: m.full_name || m.name || (authUser.email ? authUser.email.split("@")[0] : "راكب"),
+        avatar_url: m.avatar_url || m.picture || null,
+      }).select().single();
+      profile = created || null;
+    }
+    return profile;
   },
 
   async fetchProfile(id) {
@@ -196,15 +216,90 @@ const DB = {
   },
 
   /* ---------- المصادقة ---------- */
-  /* الدخول عبر Google فقط (Supabase Auth OAuth + PKCE) */
+  onAuthChange: null,   // تضبطه الواجهة لإعادة الرسم عند تغيّر الجلسة
+  recovery: false,      // true عند الوصول من رابط استعادة كلمة السر
+
+  /* الدخول عبر Google (Supabase Auth OAuth + PKCE) */
   async signInWithGoogle() {
     if (this.demo) throw new Error("دخول Google الحقيقي يبدأ بعد ربط Supabase — جرّب الدخول التجريبي الآن.");
     const { error } = await this.sb.auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo: location.origin + location.pathname },
     });
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(authErrorAr(error));
   },
+
+  /* إنشاء حساب بالبريد وكلمة السر. يرجع {needsConfirm:true} إن كان تأكيد البريد مفعّلاً */
+  async signUpWithEmail({ full_name, email, password }) {
+    if (this.demo) {
+      const accounts = demoAccounts();
+      if (accounts.some((a) => a.email === email)) throw new Error("هذا البريد مسجّل مسبقاً — سجّل الدخول بدلاً من ذلك.");
+      const user = { id: U.uid(), full_name, phone: null, gender: null, role: "passenger" };
+      Demo.data.users.push(user); Demo.save();
+      accounts.push({ email, password, userId: user.id }); saveDemoAccounts(accounts);
+      localStorage.setItem(DEMO_USER_KEY, user.id);
+      this.user = user;
+      return { needsConfirm: false, user };
+    }
+    const { data, error } = await this.sb.auth.signUp({
+      email, password,
+      options: {
+        data: { full_name },
+        emailRedirectTo: location.origin + location.pathname,
+      },
+    });
+    if (error) throw new Error(authErrorAr(error));
+    /* بريد مسجّل مسبقاً: Supabase يرجع مستخدماً بلا هويات دون خطأ (حماية من التعداد) */
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      throw new Error("هذا البريد مسجّل مسبقاً — سجّل الدخول بدلاً من ذلك، أو استعد كلمة السر.");
+    }
+    if (!data.session) return { needsConfirm: true, user: null };
+    this.user = await this.ensureProfile(data.session.user);
+    return { needsConfirm: false, user: this.user };
+  },
+
+  /* تسجيل الدخول بالبريد وكلمة السر */
+  async signInWithEmail({ email, password }) {
+    if (this.demo) {
+      const account = demoAccounts().find((a) => a.email === email);
+      if (!account || account.password !== password) {
+        throw new Error("البريد أو كلمة السر غير صحيحة. إن لم يكن لديك حساب أنشئ حساباً جديداً.");
+      }
+      const user = Demo.data.users.find((u) => u.id === account.userId);
+      localStorage.setItem(DEMO_USER_KEY, user.id);
+      this.user = user;
+      return user;
+    }
+    const { data, error } = await this.sb.auth.signInWithPassword({ email, password });
+    if (error) throw new Error(authErrorAr(error));
+    this.user = await this.ensureProfile(data.session.user);
+    return this.user;
+  },
+
+  /* إرسال رابط استعادة كلمة السر إلى البريد */
+  async resetPassword(email) {
+    if (this.demo) {
+      if (!demoAccounts().some((a) => a.email === email)) {
+        throw new Error("لا حساب بهذا البريد في وضع المعاينة — أنشئ حساباً أولاً.");
+      }
+      return; // محاكاة: في الحقيقي يصل رابط إلى البريد
+    }
+    const { error } = await this.sb.auth.resetPasswordForEmail(email, {
+      redirectTo: location.origin + location.pathname,
+    });
+    if (error) throw new Error(authErrorAr(error));
+  },
+
+  /* تعيين كلمة سر جديدة بعد الوصول من رابط الاستعادة */
+  async updatePassword(password) {
+    if (this.demo) return;
+    const { error } = await this.sb.auth.updateUser({ password });
+    if (error) throw new Error(authErrorAr(error));
+    this.recovery = false;
+    const { data } = await this.sb.auth.getSession();
+    if (data.session) this.user = await this.ensureProfile(data.session.user);
+  },
+
   /* إكمال الملف مرة واحدة: الهاتف (للسائق) + الجنس (للفرز) + الاسم قابل للتعديل */
   async completeProfile({ full_name, phone, gender }) {
     if (this.demo) {
@@ -223,10 +318,25 @@ const DB = {
     this.user = data;
     return this.user;
   },
+
+  /* تسجيل خروج موثوق: مهما حدث في الشبكة تُمسح الحالة المحلية وتعود شاشة الدخول.
+     (الخلل القديم: فشل طلب الخروج كان يوقف التنفيذ قبل إعادة الرسم فتبقى الواجهة عالقة) */
   async signOut() {
-    if (this.demo) localStorage.removeItem(DEMO_USER_KEY);
-    else await this.sb.auth.signOut();
-    this.user = null;
+    try {
+      if (this.demo) localStorage.removeItem(DEMO_USER_KEY);
+      else if (this.sb) await this.sb.auth.signOut({ scope: "local" });
+    } catch (e) {
+      console.warn("signOut request failed, clearing local session anyway", e);
+    } finally {
+      this.user = null;
+      this.recovery = false;
+      /* مسح أي بقايا جلسة Supabase محلياً حتى لا يُعاد الدخول تلقائياً عند الفتح */
+      try {
+        Object.keys(localStorage)
+          .filter((k) => k.startsWith("sb-") && k.includes("-auth-token"))
+          .forEach((k) => localStorage.removeItem(k));
+      } catch {}
+    }
   },
   demoEnter(role) {
     const u = role === "new"
@@ -481,6 +591,27 @@ const DB = {
     Object.assign(this.user, patch);
   },
 };
+
+/* حسابات البريد التجريبية في وضع المعاينة فقط */
+const DEMO_ACCOUNTS_KEY = "fahham_demo_accounts";
+function demoAccounts() {
+  try { return JSON.parse(localStorage.getItem(DEMO_ACCOUNTS_KEY)) || []; } catch { return []; }
+}
+function saveDemoAccounts(list) { localStorage.setItem(DEMO_ACCOUNTS_KEY, JSON.stringify(list)); }
+
+/* ترجمة أخطاء المصادقة الشائعة إلى عربية واضحة */
+function authErrorAr(error) {
+  const m = String(error && error.message || error || "");
+  if (/invalid login credentials/i.test(m)) return "البريد أو كلمة السر غير صحيحة. تحقق منهما، أو أنشئ حساباً إن كنت جديداً.";
+  if (/email not confirmed/i.test(m)) return "لم يُؤكَّد بريدك بعد — افتح رسالة التأكيد في بريدك واضغط الرابط، ثم سجّل الدخول.";
+  if (/user already registered|already been registered/i.test(m)) return "هذا البريد مسجّل مسبقاً — سجّل الدخول بدلاً من ذلك.";
+  if (/password should be at least|weak password/i.test(m)) return "كلمة السر قصيرة — اختر 6 أحرف على الأقل، ويفضّل أكثر.";
+  if (/unable to validate email|invalid email/i.test(m)) return "صيغة البريد غير صحيحة — تحقق من كتابته.";
+  if (/rate limit|too many/i.test(m)) return "محاولات كثيرة في وقت قصير — انتظر دقيقة ثم أعد المحاولة.";
+  if (/signups not allowed|provider is not enabled|email.*disabled/i.test(m)) return "الدخول بالبريد غير مفعّل بعد من الإدارة — جرّب الدخول عبر Google.";
+  if (/network|fetch/i.test(m)) return "تعذّر الاتصال بالخادم — تحقق من الإنترنت وأعد المحاولة.";
+  return m || "حدث خطأ غير متوقع في تسجيل الدخول.";
+}
 
 function byTrip(a, b) {
   if (!a || !b) return 0;
