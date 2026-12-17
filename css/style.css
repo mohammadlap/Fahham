@@ -365,3 +365,7 @@ select.input{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w
   .rep-foot{margin-top:8mm;color:var(--muted);font-size:9.5pt;border-top:1px dashed var(--line);padding-top:3mm}
 }
 @page{size:A4;margin:8mm}
+
+/* أيقونة إنستغرام المطوّر */
+.insta-link{display:inline-flex;vertical-align:-4px;margin-inline-start:2px;color:#E1306C;transition:transform .18s ease,color .18s ease}
+.insta-link:hover,.insta-link:focus-visible{color:#F77737;transform:translateY(-1px) scale(1.12)}
