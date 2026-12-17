@@ -185,6 +185,60 @@ begin
 end $$;
 
 
+
+-- إصلاح شامل: إضافة أي عمود ناقص في أي جدول قبل استعماله لاحقاً
+alter table public.profiles add column if not exists full_name text;
+alter table public.profiles add column if not exists phone text;
+alter table public.profiles add column if not exists gender text;
+alter table public.profiles add column if not exists avatar_url text;
+alter table public.profiles add column if not exists role text not null default 'passenger';
+alter table public.profiles add column if not exists created_at timestamptz not null default now();
+alter table public.locations add column if not exists name text;
+alter table public.locations add column if not exists kind text not null default 'both';
+alter table public.locations add column if not exists zone text;
+alter table public.locations add column if not exists sort_order int not null default 0;
+alter table public.locations add column if not exists is_active boolean not null default true;
+alter table public.locations add column if not exists created_at timestamptz not null default now();
+alter table public.vehicles add column if not exists name text;
+alter table public.vehicles add column if not exists type text;
+alter table public.vehicles add column if not exists driver_id uuid references public.profiles(id) on delete set null;
+alter table public.vehicles add column if not exists driver_name text not null default '';
+alter table public.vehicles add column if not exists capacity int;
+alter table public.vehicles add column if not exists is_active boolean not null default true;
+alter table public.vehicles add column if not exists sort_order int not null default 0;
+alter table public.vehicles add column if not exists created_at timestamptz not null default now();
+alter table public.app_settings add column if not exists seat_price numeric;
+alter table public.app_settings add column if not exists price_scope text;
+alter table public.app_settings add column if not exists updated_at timestamptz not null default now();
+alter table public.trips add column if not exists trip_date date;
+alter table public.trips add column if not exists depart_time time;
+alter table public.trips add column if not exists arrive_time time;
+alter table public.trips add column if not exists direction text;
+alter table public.trips add column if not exists origin_name text;
+alter table public.trips add column if not exists vehicle_id uuid references public.vehicles(id) on delete set null;
+alter table public.trips add column if not exists vehicle_name text not null default '';
+alter table public.trips add column if not exists driver_id uuid references public.profiles(id) on delete set null;
+alter table public.trips add column if not exists driver_name text not null default '';
+alter table public.trips add column if not exists capacity int;
+alter table public.trips add column if not exists price numeric;
+alter table public.trips add column if not exists booking_close_at timestamptz;
+alter table public.trips add column if not exists status text not null default 'open';
+alter table public.trips add column if not exists notes text not null default '';
+alter table public.trips add column if not exists created_at timestamptz not null default now();
+alter table public.bookings add column if not exists passenger_name text;
+alter table public.bookings add column if not exists phone text;
+alter table public.bookings add column if not exists gender text;
+alter table public.bookings add column if not exists pickup_name text;
+alter table public.bookings add column if not exists dropoff_name text;
+alter table public.bookings add column if not exists seats int not null default 1;
+alter table public.bookings add column if not exists note text not null default '';
+alter table public.bookings add column if not exists status text not null default 'booked';
+alter table public.bookings add column if not exists payment_status text not null default 'unpaid';
+alter table public.bookings add column if not exists created_at timestamptz not null default now();
+create unique index if not exists locations_name_unique on public.locations (name);
+create unique index if not exists vehicles_name_unique on public.vehicles (name);
+insert into public.app_settings (id) values (1) on conflict (id) do nothing;
+
 -- توحيد قيود CHECK: حذف أي قيود قديمة على جداول التطبيق ثم إضافة المعتمدة
 do $$
 declare r record;
