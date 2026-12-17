@@ -23,6 +23,16 @@ create table if not exists public.profiles (
   role       text not null default 'passenger' check (role in ('admin','driver','passenger')),
   created_at timestamptz not null default now()
 );
+-- ترحيل من أي شكل أقدم للجدول: إضافة الأعمدة الناقصة قبل الفهارس
+alter table public.profiles add column if not exists full_name text;
+alter table public.profiles add column if not exists phone text;
+alter table public.profiles add column if not exists gender text;
+alter table public.profiles add column if not exists avatar_url text;
+alter table public.profiles add column if not exists role text not null default 'passenger';
+alter table public.profiles add column if not exists created_at timestamptz not null default now();
+update public.profiles set full_name = 'راكب' where full_name is null;
+alter table public.profiles alter column full_name set not null;
+alter table public.profiles alter column role set default 'passenger';
 create unique index if not exists profiles_phone_unique
   on public.profiles (phone) where phone is not null;
 
@@ -35,7 +45,13 @@ create table if not exists public.locations (
   is_active  boolean not null default true,
   created_at timestamptz not null default now()
 );
+alter table public.locations add column if not exists name text;
+alter table public.locations add column if not exists kind text not null default 'both';
 alter table public.locations add column if not exists zone text;
+alter table public.locations add column if not exists sort_order int not null default 0;
+alter table public.locations add column if not exists is_active boolean not null default true;
+alter table public.locations add column if not exists created_at timestamptz not null default now();
+create unique index if not exists locations_name_unique on public.locations (name);
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'locations_zone_check') then
@@ -58,6 +74,8 @@ create table if not exists public.vehicles (
   sort_order  int not null default 0,
   created_at  timestamptz not null default now()
 );
+
+create unique index if not exists vehicles_name_unique on public.vehicles (name);
 
 -- إعدادات عامة يضبطها المدير. لا سعر ثابت معتمد بعد، ونطاق السعر
 -- (اتجاه واحد / ذهاب وعودة) غير محدد بعد؛ كلاهما nullable عمداً.
@@ -87,7 +105,26 @@ create table if not exists public.trips (
   notes            text not null default '',
   created_at       timestamptz not null default now()
 );
+-- ترحيل شكل قديم محتمل (depart_at/seats_total) إلى الشكل المعتمد:
+-- إضافة كل الأعمدة الناقصة أولاً، ثم حذف العمودين القديمين إن وُجدا.
+alter table public.trips add column if not exists trip_date date;
+alter table public.trips add column if not exists depart_time time;
 alter table public.trips add column if not exists arrive_time time;
+alter table public.trips add column if not exists direction text;
+alter table public.trips add column if not exists origin_name text;
+alter table public.trips add column if not exists driver_id uuid references public.profiles(id) on delete set null;
+alter table public.trips add column if not exists driver_name text not null default '';
+alter table public.trips add column if not exists capacity int;
+alter table public.trips add column if not exists price numeric;
+alter table public.trips add column if not exists booking_close_at timestamptz;
+alter table public.trips add column if not exists status text not null default 'open';
+alter table public.trips add column if not exists notes text not null default '';
+alter table public.trips add column if not exists created_at timestamptz not null default now();
+alter table public.trips drop column if exists depart_at;
+alter table public.trips drop column if exists seats_total;
+update public.trips set status = 'open' where status is null;
+update public.trips set driver_name = '' where driver_name is null;
+update public.trips set notes = '' where notes is null;
 alter table public.trips add column if not exists vehicle_id uuid references public.vehicles(id) on delete set null;
 alter table public.trips add column if not exists vehicle_name text not null default '';
 alter table public.trips alter column capacity drop not null;
@@ -120,8 +157,25 @@ create table if not exists public.bookings (
                  check (payment_status in ('unpaid','paid')),
   created_at     timestamptz not null default now()
 );
+alter table public.bookings add column if not exists passenger_name text;
+alter table public.bookings add column if not exists phone text;
+alter table public.bookings add column if not exists gender text;
+alter table public.bookings add column if not exists pickup_name text;
+alter table public.bookings add column if not exists dropoff_name text;
+alter table public.bookings add column if not exists seats int not null default 1;
+alter table public.bookings add column if not exists note text not null default '';
+alter table public.bookings add column if not exists status text not null default 'booked';
+alter table public.bookings add column if not exists created_at timestamptz not null default now();
 alter table public.bookings
   add column if not exists payment_status text not null default 'unpaid';
+update public.bookings set passenger_name = '' where passenger_name is null;
+update public.bookings set phone = '' where phone is null;
+update public.bookings set gender = 'male' where gender is null;
+update public.bookings set pickup_name = '' where pickup_name is null;
+update public.bookings set dropoff_name = '' where dropoff_name is null;
+update public.bookings set note = '' where note is null;
+update public.bookings set status = 'booked' where status is null;
+update public.bookings set payment_status = 'unpaid' where payment_status is null;
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'bookings_payment_status_check') then
@@ -129,6 +183,61 @@ begin
       add constraint bookings_payment_status_check check (payment_status in ('unpaid','paid'));
   end if;
 end $$;
+
+
+-- توحيد قيود CHECK: حذف أي قيود قديمة على جداول التطبيق ثم إضافة المعتمدة
+do $$
+declare r record;
+begin
+  for r in
+    select conrelid::regclass::text as tbl, conname
+    from pg_constraint
+    where contype = 'c'
+      and connamespace = 'public'::regnamespace
+      and conrelid in ('public.profiles'::regclass, 'public.locations'::regclass,
+                       'public.vehicles'::regclass, 'public.app_settings'::regclass,
+                       'public.trips'::regclass, 'public.bookings'::regclass)
+  loop
+    execute format('alter table %s drop constraint if exists %I', r.tbl, r.conname);
+  end loop;
+end $$;
+alter table public.profiles add constraint profiles_phone_check
+  check (phone is null or phone ~ '^9639[0-9]{8}$');
+alter table public.profiles add constraint profiles_gender_check
+  check (gender is null or gender in ('male','female'));
+alter table public.profiles add constraint profiles_role_check
+  check (role in ('admin','driver','passenger'));
+alter table public.locations add constraint locations_kind_check
+  check (kind in ('pickup','dropoff','both'));
+alter table public.locations add constraint locations_zone_check2
+  check (zone is null or zone in ('bilyon','idlib'));
+alter table public.vehicles add constraint vehicles_type_check
+  check (type in ('bus','service'));
+alter table public.vehicles add constraint vehicles_capacity_check
+  check (capacity is null or capacity between 1 and 100);
+alter table public.app_settings add constraint app_settings_price_check
+  check (seat_price is null or seat_price >= 0);
+alter table public.app_settings add constraint app_settings_scope_check
+  check (price_scope is null or price_scope in ('one_way','round_trip'));
+alter table public.trips add constraint trips_direction_check
+  check (direction is null or direction in ('bilyon_idlib','idlib_bilyon'));
+alter table public.trips add constraint trips_capacity_check2
+  check (capacity is null or capacity between 1 and 100);
+alter table public.trips add constraint trips_price_check
+  check (price is null or price >= 0);
+alter table public.trips add constraint trips_status_check
+  check (status in ('open','cancelled','done'));
+alter table public.bookings add constraint bookings_gender_check
+  check (gender in ('male','female'));
+alter table public.bookings add constraint bookings_seats_check
+  check (seats between 1 and 10);
+alter table public.bookings add constraint bookings_status_check
+  check (status in ('booked','boarded','no_show','cancelled'));
+alter table public.bookings add constraint bookings_payment_check2
+  check (payment_status in ('unpaid','paid'));
+alter table public.trips alter column status set default 'open';
+alter table public.bookings alter column status set default 'booked';
+alter table public.bookings alter column seats set default 1;
 
 create unique index if not exists bookings_one_active_per_passenger
   on public.bookings (trip_id, passenger_id) where status <> 'cancelled';
@@ -510,6 +619,39 @@ end $$;
 -- ---------------------------------------------------------------------
 -- Row Level Security
 -- ---------------------------------------------------------------------
+-- إزالة أي تريغرات/سياسات قديمة مجهولة الأسماء على جداول التطبيق
+-- حتى لا تبقى صلاحيات واسعة من شكل أقدم؛ تُعاد إنشاء المعتمدة أدناه.
+do $$
+declare r record;
+begin
+  for r in
+    select event_object_table as tbl, trigger_name as trg
+    from information_schema.triggers
+    where trigger_schema = 'public'
+      and event_object_table in ('profiles','locations','vehicles','app_settings','trips','bookings')
+  loop
+    execute format('drop trigger if exists %I on public.%I', r.trg, r.tbl);
+  end loop;
+  for r in
+    select tablename as tbl, policyname as pol
+    from pg_policies
+    where schemaname = 'public'
+      and tablename in ('profiles','locations','vehicles','app_settings','trips','bookings')
+  loop
+    execute format('drop policy if exists %I on public.%I', r.pol, r.tbl);
+  end loop;
+end $$;
+
+-- إعادة إنشاء تريغري الإغلاق وحارس السائق بعد التنظيف أعلاه
+drop trigger if exists trips_default_close_trg on public.trips;
+create trigger trips_default_close_trg
+  before insert or update of trip_date, booking_close_at on public.trips
+  for each row execute function public.trips_default_close();
+drop trigger if exists bookings_guard_driver_update_trg on public.bookings;
+create trigger bookings_guard_driver_update_trg
+  before update on public.bookings
+  for each row execute function public.bookings_guard_driver_update();
+
 alter table public.profiles     enable row level security;
 alter table public.locations    enable row level security;
 alter table public.vehicles     enable row level security;
