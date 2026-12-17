@@ -1,110 +1,100 @@
--- ---------------------------------------------------------------------
--- Row Level Security
--- ---------------------------------------------------------------------
--- إزالة أي تريغرات/سياسات قديمة مجهولة الأسماء على جداول التطبيق
--- حتى لا تبقى صلاحيات واسعة من شكل أقدم؛ تُعاد إنشاء المعتمدة أدناه.
-do $$
-declare r record;
+create or replace function public.cancel_booking(p_booking_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare v_b public.bookings; v_t public.trips;
 begin
-  for r in
-    select event_object_table as tbl, trigger_name as trg
-    from information_schema.triggers
-    where trigger_schema = 'public'
-      and event_object_table in ('profiles','locations','vehicles','app_settings','trips','bookings')
-  loop
-    execute format('drop trigger if exists %I on public.%I', r.trg, r.tbl);
-  end loop;
-  for r in
-    select tablename as tbl, policyname as pol
-    from pg_policies
-    where schemaname = 'public'
-      and tablename in ('profiles','locations','vehicles','app_settings','trips','bookings')
-  loop
-    execute format('drop policy if exists %I on public.%I', r.pol, r.tbl);
-  end loop;
+  select * into v_b from public.bookings where id = p_booking_id;
+  if not found then raise exception 'الحجز غير موجود'; end if;
+  if v_b.passenger_id <> auth.uid() and not public.is_admin() then
+    raise exception 'لا يمكنك إلغاء حجز غيرك';
+  end if;
+  select * into v_t from public.trips where id = v_b.trip_id;
+  if not public.is_admin() and v_t.booking_close_at is not null
+     and now() >= v_t.booking_close_at then
+    raise exception 'انتهى وقت الإلغاء عند منتصف الليل';
+  end if;
+  perform set_config('app.booking_rpc', '1', true);
+  update public.bookings set status = 'cancelled' where id = p_booking_id;
 end $$;
 
--- إعادة إنشاء تريغري الإغلاق وحارس السائق بعد التنظيف أعلاه
-drop trigger if exists trips_default_close_trg on public.trips;
-create trigger trips_default_close_trg
-  before insert or update of trip_date, booking_close_at on public.trips
-  for each row execute function public.trips_default_close();
+-- السائق يعلّم الدفع النقدي/الركوب فقط؛ لا يغيّر بيانات الحجز الأخرى مباشرة.
+create or replace function public.bookings_guard_driver_update()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(current_setting('app.booking_rpc', true), '') = '1'
+     or public.is_admin() then
+    return new;
+  end if;
+  if exists (select 1 from public.trips t
+             where t.id = old.trip_id and t.driver_id = auth.uid()) then
+    if new.trip_id is distinct from old.trip_id
+       or new.passenger_id is distinct from old.passenger_id
+       or new.passenger_name is distinct from old.passenger_name
+       or new.phone is distinct from old.phone
+       or new.gender is distinct from old.gender
+       or new.pickup_name is distinct from old.pickup_name
+       or new.dropoff_name is distinct from old.dropoff_name
+       or new.seats is distinct from old.seats
+       or new.note is distinct from old.note
+       or new.created_at is distinct from old.created_at then
+      raise exception 'السائق يحدّث حالة الركوب والدفع النقدي فقط';
+    end if;
+    return new;
+  end if;
+  raise exception 'غير مصرّح بتعديل هذا الحجز';
+end $$;
+
 drop trigger if exists bookings_guard_driver_update_trg on public.bookings;
 create trigger bookings_guard_driver_update_trg
   before update on public.bookings
   for each row execute function public.bookings_guard_driver_update();
 
-alter table public.profiles     enable row level security;
-alter table public.locations    enable row level security;
-alter table public.vehicles     enable row level security;
-alter table public.app_settings enable row level security;
-alter table public.trips        enable row level security;
-alter table public.bookings     enable row level security;
+-- ---------------------------------------------------------------------
+-- إنشاء رحلات الغد المعتمدة دون تكرار:
+-- ذهاب كل مركبة نشطة 07:00 بليون←إدلب (وصول متوقع 08:00)
+-- وعودة ثابتة 15:00 إدلب←بليون. العودات الإضافية المتغيرة يدوية.
+-- لا أتمتة أسبوعية: أيام التشغيل غير محددة بعد.
+-- ---------------------------------------------------------------------
+create or replace function public.generate_tomorrow_trips()
+returns int language plpgsql security definer set search_path = public as $$
+declare
+  v_date date := public.damascus_tomorrow();
+  v_price numeric;
+  v_created int := 0;
+  v_n int;
+  v_vehicle public.vehicles;
+begin
+  if not public.is_admin() then raise exception 'للمدير فقط'; end if;
+  select seat_price into v_price from public.app_settings where id = 1;
 
-drop policy if exists profiles_select on public.profiles;
-create policy profiles_select on public.profiles for select
-  using (id = auth.uid() or public.is_admin());
-drop policy if exists profiles_insert_self on public.profiles;
-create policy profiles_insert_self on public.profiles for insert
-  with check (id = auth.uid() and role = 'passenger');
-drop policy if exists profiles_update_self on public.profiles;
-create policy profiles_update_self on public.profiles for update
-  using (id = auth.uid())
-  with check (id = auth.uid() and role = public.my_role());
-drop policy if exists profiles_admin_all on public.profiles;
-create policy profiles_admin_all on public.profiles for all
-  using (public.is_admin()) with check (public.is_admin());
+  for v_vehicle in
+    select * from public.vehicles where is_active order by sort_order
+  loop
+    insert into public.trips (
+      trip_date, depart_time, arrive_time, direction, origin_name,
+      vehicle_id, vehicle_name, driver_id, driver_name, capacity, price, status
+    ) values (
+      v_date, time '07:00', time '08:00', 'bilyon_idlib', 'بلدة بليون',
+      v_vehicle.id, v_vehicle.name, v_vehicle.driver_id, v_vehicle.driver_name,
+      v_vehicle.capacity, v_price, 'open'
+    )
+    on conflict (trip_date, vehicle_id, direction, depart_time)
+      where vehicle_id is not null do nothing;
+    get diagnostics v_n = row_count;
+    v_created := v_created + v_n;
 
-drop policy if exists locations_read on public.locations;
-create policy locations_read on public.locations for select using (true);
-drop policy if exists locations_admin on public.locations;
-create policy locations_admin on public.locations for all
-  using (public.is_admin()) with check (public.is_admin());
+    insert into public.trips (
+      trip_date, depart_time, arrive_time, direction, origin_name,
+      vehicle_id, vehicle_name, driver_id, driver_name, capacity, price, status
+    ) values (
+      v_date, time '15:00', null, 'idlib_bilyon', 'مدينة إدلب',
+      v_vehicle.id, v_vehicle.name, v_vehicle.driver_id, v_vehicle.driver_name,
+      v_vehicle.capacity, v_price, 'open'
+    )
+    on conflict (trip_date, vehicle_id, direction, depart_time)
+      where vehicle_id is not null do nothing;
+    get diagnostics v_n = row_count;
+    v_created := v_created + v_n;
+  end loop;
+  return v_created;
+end $$;
 
-drop policy if exists vehicles_read on public.vehicles;
-create policy vehicles_read on public.vehicles for select using (true);
-drop policy if exists vehicles_admin on public.vehicles;
-create policy vehicles_admin on public.vehicles for all
-  using (public.is_admin()) with check (public.is_admin());
-
-drop policy if exists app_settings_read on public.app_settings;
-create policy app_settings_read on public.app_settings for select using (true);
-drop policy if exists app_settings_admin on public.app_settings;
-create policy app_settings_admin on public.app_settings for all
-  using (public.is_admin()) with check (public.is_admin());
-
-drop policy if exists trips_read on public.trips;
-create policy trips_read on public.trips for select using (true);
-drop policy if exists trips_admin on public.trips;
-create policy trips_admin on public.trips for all
-  using (public.is_admin()) with check (public.is_admin());
-
-drop policy if exists bookings_select on public.bookings;
-create policy bookings_select on public.bookings for select using (
-  passenger_id = auth.uid()
-  or public.is_admin()
-  or exists (select 1 from public.trips t
-             where t.id = bookings.trip_id and t.driver_id = auth.uid())
-);
-drop policy if exists bookings_driver_update on public.bookings;
-create policy bookings_driver_update on public.bookings for update using (
-  public.is_admin()
-  or exists (select 1 from public.trips t
-             where t.id = bookings.trip_id and t.driver_id = auth.uid())
-) with check (
-  public.is_admin()
-  or exists (select 1 from public.trips t
-             where t.id = bookings.trip_id and t.driver_id = auth.uid())
-);
-drop policy if exists bookings_admin_delete on public.bookings;
-create policy bookings_admin_delete on public.bookings for delete
-  using (public.is_admin());
-
--- =====================================================================
--- ترقية أول مدير (بعد أن يدخل محمد بـ Google ويكمل ملفه برقم هاتفه):
---   update public.profiles set role = 'admin' where phone = '9639xxxxxxxx';
--- بعدها من لوحة المدير: اضبط سعة كل مركبة، اربط حساب كل سائق بمركبته
--- بعد ترقيته إلى driver، حدّد سعر المقعد ونطاقه إن تقرر، ثم أنشئ رحلات الغد.
--- غير المحدد بعد ولا يُفترض: سعة كل مركبة، سائق السرفيس الثالث،
--- أيام التشغيل الأسبوعية، مواعيد العودة الإضافية، السعر ونطاقه.
--- =====================================================================
