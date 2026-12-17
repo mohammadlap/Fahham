@@ -75,9 +75,11 @@ jobs:
       - name: Prepare APK outputs
         run: |
           mkdir -p out-apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk out-apk/Fahham.apk
           if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk out-apk/Fahham-release.apk
+            # النسخة الموقعة بمفتاح ثابت هي الرسمية: تثبت فوق القديمة دون حذف
+            cp android/app/build/outputs/apk/release/app-release.apk out-apk/Fahham.apk
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk out-apk/Fahham.apk
           fi
           if [ -f android/app/build/outputs/bundle/release/app-release.aab ]; then
             cp android/app/build/outputs/bundle/release/app-release.aab out-apk/Fahham-release.aab
