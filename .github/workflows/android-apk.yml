@@ -94,6 +94,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: الفحّام للنقل ${{ github.ref_name }}
+          name: الفحام للنقل الجامعي ${{ github.ref_name }}
           files: out-apk/Fahham.apk
           generate_release_notes: true

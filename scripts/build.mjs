@@ -1,4 +1,4 @@
-/* الفحّام للنقل — بناء dist نظيف لـ Capacitor/GitHub Pages مع فحص صياغة JS */
+/* الفحام للنقل الجامعي — بناء dist نظيف لـ Capacitor/GitHub Pages مع فحص صياغة JS */
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";

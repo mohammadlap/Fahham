@@ -1,4 +1,4 @@
-/* الفحّام للنقل | Fahham — طبقة البيانات
+/* الفحام للنقل الجامعي | Fahham — طبقة البيانات
    واجهة واحدة (window.DB) تعمل بوضعين:
    1) Supabase حقيقي عند ضبط js/config.js
    2) وضع المعاينة: بيانات تجريبية محلية (localStorage) قبل ربط الباك إند */
@@ -42,13 +42,19 @@ const U = {
     const d = new Date(iso);
     return `${U.fmtDate(U.dateStr(d))} ${U.fmtTime(`${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`)}`;
   },
-  /* إغلاق الحجز الافتراضي: 21:00 مساء اليوم السابق للرحلة */
-  defaultClose(tripDate) { return `${U.addDays(tripDate, -1)}T21:00`; },
+  /* إغلاق الحجز/التعديل/الإلغاء: 00:00 منتصف ليل بداية يوم الرحلة */
+  defaultClose(tripDate) { return `${tripDate}T00:00`; },
   isClosed: (trip) => trip.status !== "open" || (trip.booking_close_at && new Date(trip.booking_close_at) < new Date()),
   dirLabel: (dir) => (dir === "idlib_bilyon" ? "إدلب ← بليون" : "بليون ← إدلب"),
   genderLabel: (g) => (g === "female" ? "أنثى" : "ذكر"),
   roleLabel: (r) => ({ admin: "مدير", driver: "سائق", passenger: "راكب" }[r] || r),
   statusLabel: (s) => ({ booked: "محجوز", boarded: "ركب ✓", no_show: "لم يحضر", cancelled: "ملغي" }[s] || s),
+  paymentLabel: (s) => (s === "paid" ? "مدفوع نقداً ✓" : "غير مدفوع"),
+  priceScopeLabel: (s) => ({ one_way: "للاتجاه الواحد", round_trip: "للذهاب والعودة" }[s] || ""),
+  fmtPrice: (v) => (v == null || v === "" ? null : `${Number(v).toLocaleString("ar-SY")} ل.س`),
+  vehicleTypeLabel: (t) => (t === "bus" ? "باص" : "سرفيس"),
+  /* السعر المعروض: سعر الرحلة إن ضبطه المدير، وإلا السعر العام */
+  tripPrice: (t) => (t && t.price != null ? t.price : (t ? t.display_price : null)),
   uid: () => "id-" + Math.random().toString(36).slice(2, 10),
 };
 window.U = U;
@@ -60,35 +66,47 @@ const SUPABASE_READY = CFG.SUPABASE_URL && !CFG.SUPABASE_URL.includes("YOUR-") &
 /* =====================================================================
    وضع المعاينة (بيانات تجريبية محلية)
    ===================================================================== */
-const DEMO_KEY = "fahham_demo_v1";
+const DEMO_KEY = "fahham_demo_v2";
 const DEMO_USER_KEY = "fahham_demo_user";
 
 function seedDemo() {
-  const tmr = U.tomorrow(), after = U.addDays(tmr, 1), today = U.today();
-  const close = (date) => new Date(`${U.addDays(date, -1)}T21:00:00`).toISOString();
+  /* وضع المعاينة فقط: الأسطول والنقاط والمواعيد حقيقية معتمدة، أما السعات
+     والسعر فأرقام تجريبية للمعاينة حصراً وتُوسم كذلك في الواجهة، لأن
+     سعة كل مركبة والسعر التشغيليين لم يُحددا بعد. */
+  const tmr = U.tomorrow();
+  const close = (date) => new Date(`${date}T00:00:00`).toISOString();
   const users = [
     { id: "u-admin", full_name: "محمد الشيخ", phone: "963991000001", gender: "male", role: "admin" },
-    { id: "u-driver", full_name: "سامر الحلبي", phone: "963991000002", gender: "male", role: "driver" },
-    { id: "u-driver2", full_name: "خالد العمر", phone: "963991000004", gender: "male", role: "driver" },
+    { id: "u-driver-bus", full_name: "عبد الرؤوف فحام", phone: "963991000002", gender: "male", role: "driver" },
+    { id: "u-driver-1", full_name: "محمود فحام", phone: "963991000004", gender: "male", role: "driver" },
+    { id: "u-driver-2", full_name: "عبد الكريم فحام", phone: "963991000005", gender: "male", role: "driver" },
     { id: "u-passenger", full_name: "ليلى حسن", phone: "963991000003", gender: "female", role: "passenger" },
     { id: "u-new", full_name: "طالب جديد", phone: null, gender: null, role: "passenger" },
   ];
+  const bilyonPoints = ["مركز الدفاع المدني","الحديقة","طريق الرام","الدوار الغربي","الطبالة","الثانوية","البويرة","ساحة القرية","مفرق الـ16","المريجة","مفرق أبلين – بليون"];
+  const idlibPoints = ["كلية التربية والعلوم","المجمع الهندسي / الكراج الشرقي","كلية الآداب والشريعة","كلية الزراعة","المشافي"];
   const locations = [
-    { id: "l1", name: "نقطة انطلاق بليون الرئيسية", kind: "both", sort_order: 1, is_active: true },
-    { id: "l2", name: "ساحة بليون", kind: "both", sort_order: 2, is_active: true },
-    { id: "l3", name: "مفرق بليون", kind: "pickup", sort_order: 3, is_active: true },
-    { id: "l4", name: "جامعة إدلب", kind: "both", sort_order: 4, is_active: true },
-    { id: "l5", name: "مركز مدينة إدلب — ساحة الساعة", kind: "both", sort_order: 5, is_active: true },
-    { id: "l6", name: "المستشفى الجامعي", kind: "dropoff", sort_order: 6, is_active: true },
-    { id: "l7", name: "كراج إدلب", kind: "both", sort_order: 7, is_active: true },
+    ...bilyonPoints.map((name, i) => ({ id: "lb" + (i + 1), name, kind: "both", zone: "bilyon", sort_order: i + 1, is_active: true })),
+    ...idlibPoints.map((name, i) => ({ id: "li" + (i + 1), name, kind: "both", zone: "idlib", sort_order: 12 + i, is_active: true })),
   ];
-  const trips = [
-    { id: "t1", trip_date: tmr, depart_time: "07:00", direction: "bilyon_idlib", origin_name: "نقطة انطلاق بليون الرئيسية", driver_id: "u-driver", driver_name: "سامر الحلبي", capacity: 14, price: 15000, booking_close_at: close(tmr), status: "open", notes: "الانطلاق في الموعد تماماً" },
-    { id: "t2", trip_date: tmr, depart_time: "08:30", direction: "bilyon_idlib", origin_name: "ساحة بليون", driver_id: "u-driver2", driver_name: "خالد العمر", capacity: 14, price: 15000, booking_close_at: close(tmr), status: "open", notes: "" },
-    { id: "t3", trip_date: tmr, depart_time: "14:30", direction: "idlib_bilyon", origin_name: "جامعة إدلب", driver_id: "u-driver", driver_name: "سامر الحلبي", capacity: 14, price: 15000, booking_close_at: close(tmr), status: "open", notes: "رحلة العودة بعد المحاضرات" },
-    { id: "t4", trip_date: after, depart_time: "07:00", direction: "bilyon_idlib", origin_name: "نقطة انطلاق بليون الرئيسية", driver_id: "u-driver", driver_name: "سامر الحلبي", capacity: 14, price: 15000, booking_close_at: close(after), status: "open", notes: "" },
-    { id: "t0", trip_date: today, depart_time: "07:00", direction: "bilyon_idlib", origin_name: "نقطة انطلاق بليون الرئيسية", driver_id: "u-driver", driver_name: "سامر الحلبي", capacity: 14, price: 15000, booking_close_at: close(today), status: "done", notes: "" },
+  const vehicles = [
+    { id: "v-bus", name: "الباص", type: "bus", driver_id: "u-driver-bus", driver_name: "عبد الرؤوف فحام", capacity: 40, is_active: true, sort_order: 1 },
+    { id: "v-s1", name: "السرفيس الأول", type: "service", driver_id: "u-driver-1", driver_name: "محمود فحام", capacity: 20, is_active: true, sort_order: 2 },
+    { id: "v-s2", name: "السرفيس الثاني", type: "service", driver_id: "u-driver-2", driver_name: "عبد الكريم فحام", capacity: 20, is_active: true, sort_order: 3 },
+    { id: "v-s3", name: "السرفيس الثالث", type: "service", driver_id: null, driver_name: "", capacity: 20, is_active: true, sort_order: 4 },
   ];
+  const settings = { id: 1, seat_price: 10000, price_scope: null };
+  const trips = [];
+  vehicles.forEach((v, i) => {
+    trips.push({ id: "t-out-" + i, trip_date: tmr, depart_time: "07:00", arrive_time: "08:00",
+      direction: "bilyon_idlib", origin_name: "بلدة بليون", vehicle_id: v.id, vehicle_name: v.name,
+      driver_id: v.driver_id, driver_name: v.driver_name, capacity: v.capacity, price: null,
+      display_price: settings.seat_price, price_scope: null, booking_close_at: close(tmr), status: "open", notes: "" });
+    trips.push({ id: "t-ret-" + i, trip_date: tmr, depart_time: "15:00", arrive_time: null,
+      direction: "idlib_bilyon", origin_name: "مدينة إدلب", vehicle_id: v.id, vehicle_name: v.name,
+      driver_id: v.driver_id, driver_name: v.driver_name, capacity: v.capacity, price: null,
+      display_price: settings.seat_price, price_scope: null, booking_close_at: close(tmr), status: "open", notes: "" });
+  });
   const people = [
     ["ليلى حسن", "female", "963991000003", "u-passenger"], ["أحمد الخطيب", "male", "963944112233"],
     ["سارة العلي", "female", "963955223344"], ["يوسف ناصر", "male", "963966334455"],
@@ -99,23 +117,24 @@ function seedDemo() {
   ];
   people.slice(1).forEach(([name, gender, phone], i) =>
     users.push({ id: "u-p" + i, full_name: name, phone, gender, role: "passenger" }));
-  const dropoffs = ["جامعة إدلب", "جامعة إدلب", "جامعة إدلب", "مركز مدينة إدلب — ساحة الساعة", "جامعة إدلب", "المستشفى الجامعي", "جامعة إدلب", "كراج إدلب", "جامعة إدلب", "مركز مدينة إدلب — ساحة الساعة", "جامعة إدلب", "المستشفى الجامعي"];
-  const pickups = ["نقطة انطلاق بليون الرئيسية", "ساحة بليون", "نقطة انطلاق بليون الرئيسية", "مفرق بليون"];
   const bookings = people.map(([name, gender, phone, pid], i) => ({
-    id: "b" + i, trip_id: "t1", passenger_id: pid || "u-p" + (i - 1),
+    id: "b" + i, trip_id: i < 8 ? "t-out-0" : "t-out-1", passenger_id: pid || "u-p" + (i - 1),
     passenger_name: name, phone, gender,
-    pickup_name: pickups[i % pickups.length], dropoff_name: dropoffs[i],
+    pickup_name: bilyonPoints[i % bilyonPoints.length],
+    dropoff_name: idlibPoints[i % idlibPoints.length],
     seats: i === 5 ? 2 : 1, note: i === 2 ? "معي حقيبة كبيرة" : "",
-    status: "booked", created_at: new Date(Date.now() - (12 - i) * 36e5).toISOString(),
+    status: "booked", payment_status: i % 3 === 0 ? "paid" : "unpaid",
+    created_at: new Date(Date.now() - (12 - i) * 36e5).toISOString(),
   }));
   people.slice(0, 5).forEach(([name, gender, phone, pid], i) => bookings.push({
-    id: "br" + i, trip_id: "t3", passenger_id: pid || "u-p" + (i - 1),
-    passenger_name: name, phone, gender, pickup_name: "جامعة إدلب",
-    dropoff_name: i % 2 ? "ساحة بليون" : "نقطة انطلاق بليون الرئيسية",
-    seats: 1, note: "", status: "booked",
+    id: "br" + i, trip_id: "t-ret-0", passenger_id: pid || "u-p" + (i - 1),
+    passenger_name: name, phone, gender,
+    pickup_name: idlibPoints[i % idlibPoints.length],
+    dropoff_name: bilyonPoints[(i * 2) % bilyonPoints.length],
+    seats: 1, note: "", status: "booked", payment_status: i % 2 ? "paid" : "unpaid",
     created_at: new Date(Date.now() - (6 - i) * 36e5).toISOString(),
   }));
-  return { users, locations, trips, bookings };
+  return { users, locations, vehicles, settings, trips, bookings };
 }
 
 const Demo = {
@@ -221,7 +240,7 @@ const DB = {
   /* ---------- الأماكن ---------- */
   async listLocations(onlyActive = false) {
     if (this.demo) return Demo.data.locations.filter((l) => !onlyActive || l.is_active)
-      .slice().sort((a, b) => a.sort_order - b.sort_order);
+      .slice().sort((a, b) => (a.zone || "").localeCompare(b.zone || "") || a.sort_order - b.sort_order);
     let q = this.sb.from("locations").select("*").order("sort_order");
     if (onlyActive) q = q.eq("is_active", true);
     const { data, error } = await q;
@@ -245,6 +264,76 @@ const DB = {
     if (error) throw new Error(error.message);
   },
 
+  /* ---------- المركبات والإعدادات ---------- */
+  async listVehicles() {
+    if (this.demo) return Demo.data.vehicles.slice().sort((a, b) => a.sort_order - b.sort_order);
+    const { data, error } = await this.sb.from("vehicles").select("*").order("sort_order");
+    if (error) throw new Error(error.message);
+    return data;
+  },
+  async saveVehicle(vehicle) {
+    if (this.demo) {
+      const v = Demo.data.vehicles.find((x) => x.id === vehicle.id);
+      if (v) Object.assign(v, vehicle);
+      /* انعكاس فوري على رحلات الغد التجريبية غير المحجوزة التعديل */
+      Demo.data.trips.filter((t) => t.vehicle_id === vehicle.id).forEach((t) => {
+        if ("capacity" in vehicle) t.capacity = vehicle.capacity;
+        if ("driver_id" in vehicle) t.driver_id = vehicle.driver_id;
+        if ("driver_name" in vehicle) t.driver_name = vehicle.driver_name;
+        if ("name" in vehicle) t.vehicle_name = vehicle.name;
+      });
+      Demo.save(); return;
+    }
+    const { error } = await this.sb.from("vehicles").update(vehicle).eq("id", vehicle.id);
+    if (error) throw new Error(error.message);
+  },
+  async getSettings() {
+    if (this.demo) return { ...Demo.data.settings };
+    const { data, error } = await this.sb.from("app_settings").select("*").eq("id", 1).single();
+    if (error) return { id: 1, seat_price: null, price_scope: null };
+    return data;
+  },
+  async saveSettings(patch) {
+    if (this.demo) {
+      Object.assign(Demo.data.settings, patch);
+      Demo.data.trips.forEach((t) => { t.display_price = Demo.data.settings.seat_price; t.price_scope = Demo.data.settings.price_scope; });
+      Demo.save(); return { ...Demo.data.settings };
+    }
+    const { data, error } = await this.sb.from("app_settings")
+      .update({ ...patch, updated_at: new Date().toISOString() }).eq("id", 1).select().single();
+    if (error) throw new Error(error.message);
+    return data;
+  },
+  /* إنشاء رحلات الغد المعتمدة دون تكرار؛ يرجع عدد الرحلات المنشأة */
+  async generateTomorrowTrips() {
+    if (this.demo) {
+      const tmr = U.tomorrow();
+      const settings = Demo.data.settings;
+      let created = 0;
+      for (const v of Demo.data.vehicles.filter((x) => x.is_active)) {
+        for (const slot of [
+          { depart_time: "07:00", arrive_time: "08:00", direction: "bilyon_idlib", origin_name: "بلدة بليون" },
+          { depart_time: "15:00", arrive_time: null, direction: "idlib_bilyon", origin_name: "مدينة إدلب" },
+        ]) {
+          const exists = Demo.data.trips.some((t) => t.trip_date === tmr && t.vehicle_id === v.id &&
+            t.direction === slot.direction && t.depart_time === slot.depart_time);
+          if (!exists) {
+            Demo.data.trips.push({ id: U.uid(), trip_date: tmr, ...slot, vehicle_id: v.id,
+              vehicle_name: v.name, driver_id: v.driver_id, driver_name: v.driver_name,
+              capacity: v.capacity, price: settings.seat_price, display_price: settings.seat_price,
+              price_scope: settings.price_scope,
+              booking_close_at: new Date(`${tmr}T00:00:00`).toISOString(), status: "open", notes: "" });
+            created++;
+          }
+        }
+      }
+      Demo.save(); return created;
+    }
+    const { data, error } = await this.sb.rpc("generate_tomorrow_trips");
+    if (error) throw new Error(error.message);
+    return data;
+  },
+
   /* ---------- الرحلات ---------- */
   async listTrips(date) {
     if (this.demo) return Demo.data.trips.filter((t) => !date || t.trip_date === date)
@@ -253,8 +342,10 @@ const DB = {
     if (date) q = q.eq("trip_date", date);
     const { data, error } = await q;
     if (error) throw new Error(error.message);
-    const seats = await this.tripSeats(data.map((t) => t.id));
-    return data.map((t) => ({ ...t, booked_seats: seats[t.id] || 0 }));
+    const [seats, settings] = await Promise.all([
+      this.tripSeats(data.map((t) => t.id)), this.getSettings()]);
+    return data.map((t) => ({ ...t, booked_seats: seats[t.id] || 0,
+      display_price: settings.seat_price, price_scope: settings.price_scope }));
   },
   async tripSeats(ids) {
     if (!ids.length) return {};
@@ -262,7 +353,9 @@ const DB = {
     if (error) return {};
     return Object.fromEntries(data.map((r) => [r.trip_id, r.booked]));
   },
-  async saveTrip(trip) {
+  async saveTrip(tripIn) {
+    const trip = { ...tripIn };
+    delete trip.booked_seats; delete trip.display_price; delete trip.price_scope;
     if (this.demo) {
       if (trip.id) Object.assign(Demo.data.trips.find((t) => t.id === trip.id), trip);
       else Demo.data.trips.push({ ...trip, id: U.uid() });
@@ -286,7 +379,9 @@ const DB = {
   async book(trip, { pickup_name, dropoff_name, gender, seats, note }) {
     if (!U.profileComplete(this.user)) throw new Error("أكمل ملفك أولاً (رقم الهاتف والجنس) قبل الحجز.");
     if (this.demo) {
-      if (U.isClosed(trip)) throw new Error("أُغلق الحجز لهذه الرحلة.");
+      if (trip.trip_date !== U.tomorrow()) throw new Error("الحجز متاح لرحلات اليوم التالي فقط.");
+      if (trip.capacity == null) throw new Error("السعة لم تُحدد بعد لهذه المركبة، فالحجز غير مفتوح عليها.");
+      if (U.isClosed(trip)) throw new Error("أُغلق الحجز عند منتصف الليل.");
       const dup = Demo.data.bookings.some((b) => b.trip_id === trip.id && b.status !== "cancelled" &&
         (b.passenger_id === this.user.id || b.phone === this.user.phone));
       if (dup) throw new Error("لديك حجز مسبق على هذه الرحلة.");
@@ -309,10 +404,37 @@ const DB = {
     if (this.demo) {
       const b = Demo.data.bookings.find((x) => x.id === id);
       const trip = Demo.data.trips.find((t) => t.id === b.trip_id);
-      if (trip && U.isClosed(trip)) throw new Error("لا يمكن الإلغاء بعد إغلاق الحجز.");
+      if (trip && this.user.role !== "admin" && U.isClosed(trip)) throw new Error("انتهى وقت الإلغاء عند منتصف الليل.");
       b.status = "cancelled"; Demo.save(); return;
     }
     const { error } = await this.sb.rpc("cancel_booking", { p_booking_id: id });
+    if (error) throw new Error(error.message);
+  },
+  async updateBooking(id, { pickup_name, dropoff_name, gender, seats, note }) {
+    if (this.demo) {
+      const b = Demo.data.bookings.find((x) => x.id === id);
+      if (!b) throw new Error("الحجز غير موجود.");
+      const trip = Demo.data.trips.find((t) => t.id === b.trip_id);
+      if (this.user.role !== "admin") {
+        if (!trip || trip.trip_date !== U.tomorrow()) throw new Error("التعديل متاح لحجوزات اليوم التالي فقط.");
+        if (U.isClosed(trip)) throw new Error("انتهى وقت التعديل عند منتصف الليل.");
+      }
+      if (trip.capacity == null) throw new Error("السعة لم تُحدد بعد لهذه المركبة.");
+      const others = Demo.data.bookings.filter((x) => x.trip_id === trip.id && x.id !== id && x.status !== "cancelled")
+        .reduce((sum, x) => sum + x.seats, 0);
+      if (others + seats > trip.capacity) throw new Error("لا توجد مقاعد كافية متبقية في هذه المركبة.");
+      Object.assign(b, { pickup_name, dropoff_name, gender, seats, note: note || "" });
+      Demo.save(); return;
+    }
+    const { error } = await this.sb.rpc("update_booking", {
+      p_booking_id: id, p_pickup: pickup_name, p_dropoff: dropoff_name,
+      p_gender: gender, p_seats: seats, p_note: note || "",
+    });
+    if (error) throw new Error(error.message);
+  },
+  async setPaymentStatus(id, payment_status) {
+    if (this.demo) { Demo.data.bookings.find((b) => b.id === id).payment_status = payment_status; Demo.save(); return; }
+    const { error } = await this.sb.from("bookings").update({ payment_status }).eq("id", id);
     if (error) throw new Error(error.message);
   },
   /* حجوزات تاريخ معيّن: للسائق (رحلاته فقط) أو للمدير (الكل) */

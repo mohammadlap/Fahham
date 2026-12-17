@@ -1,5 +1,5 @@
-/* الفحّام للنقل — Service Worker أساسي: تخزين هيكل التطبيق للعمل دون اتصال */
-const CACHE = "fahham-v1";
+/* الفحام للنقل الجامعي — Service Worker أساسي: تخزين هيكل التطبيق للعمل دون اتصال */
+const CACHE = "fahham-v2";
 const APP_SHELL = [
   "./", "./index.html", "./privacy.html", "./css/style.css",
   "./js/config.js", "./js/db.js", "./js/export.js", "./js/app.js",

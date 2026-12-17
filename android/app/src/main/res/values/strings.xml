@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">الفحّام للنقل | Fahham</string>
-    <string name="title_activity_main">الفحّام للنقل | Fahham</string>
+    <string name="app_name">الفحام للنقل الجامعي | Fahham</string>
+    <string name="title_activity_main">الفحام للنقل الجامعي | Fahham</string>
     <string name="package_name">com.fahham.transport</string>
     <string name="custom_url_scheme">com.fahham.transport</string>
 </resources>
