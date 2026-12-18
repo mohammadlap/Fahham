@@ -43,6 +43,7 @@ const Exporter = {
       if (!ws["!views"]) ws["!views"] = [];
       ws["!views"].push({ rightToLeft: true });
       const wb = XLSX.utils.book_new();
+      wb.Props = { Title: "الفحام للنقل الجامعي — قائمة الركاب", Creator: "محمد الشيخ", Company: "Fahham" };
       XLSX.utils.book_append_sheet(wb, ws, "الركاب");
       XLSX.writeFile(wb, `${filename}.xlsx`);
       return "xlsx";
@@ -91,7 +92,7 @@ const Exporter = {
       </tbody></table>`;
     document.getElementById("print-area").innerHTML = `
       <div class="rep-head">
-        <div><h1>الفحام للنقل الجامعي | Fahham</h1><div class="small">نقل الطلاب بليون ⇄ إدلب · الدفع نقداً</div><div>${U.esc(title)}</div></div>
+        <div style="display:flex;align-items:center;gap:4mm"><img src="./assets/logo.png" alt="" style="width:16mm;height:15mm;object-fit:contain"><div><h1>الفحام للنقل الجامعي | Fahham</h1><div class="small">نقل الطلاب بليون ⇄ إدلب · الدفع نقداً</div><div>${U.esc(title)}</div></div></div>
         <div class="meta">${U.esc(subtitle || "")}<br>طُبع في ${U.fmtDate(U.today())}</div>
       </div>
       <div class="rep-summary">
@@ -104,7 +105,7 @@ const Exporter = {
       ${groups && groups.length > 1
         ? groups.map((g) => `<div class="rep-group"><h2>${U.esc(g.title)} (${g.items.reduce((s, b) => s + b.seats, 0)})</h2>${table(g.items)}</div>`).join("")
         : table(bookings)}
-      <div class="rep-foot">الفحام للنقل الجامعي — نقل الطلاب بليون ⇄ إدلب · تطوير: محمد الشيخ</div>`;
+      <div class="rep-foot">الفحام للنقل الجامعي — نقل الطلاب بليون ⇄ إدلب · برمجة وتطوير محمد الشيخ · instagram.com/mh_m.d6</div>`;
     setTimeout(() => window.print(), 60);
   },
 };

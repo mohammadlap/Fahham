@@ -3,7 +3,7 @@
 تطبيق حجز نقل الطلاب من **بلدة بليون إلى مدينة إدلب** وبالعكس.
 الطالب يحجز لليوم التالي فقط، والسائق يرى ركاب مركبته مفروزين ذكوراً/إناثاً وحسب نقاط النزول.
 
-**تطوير: محمد الشيخ**
+**برمجة وتطوير محمد الشيخ**
 
 - **الموقع:** https://mohammadlap.github.io/Fahham/
 - **المستودع:** https://github.com/mohammadlap/Fahham
@@ -136,7 +136,7 @@ python3 -m http.server 8080
   https://github.com/mohammadlap/Fahham/releases/latest/download/Fahham.apk
   ```
 
-- معرّف التطبيق: `com.fahham.transport` · الإصدار 2.0.2.
+- معرّف التطبيق: `com.fahham.transport` · الإصدار 2.1.0.
 
 ## بنية المشروع
 
@@ -155,4 +155,4 @@ android/              مشروع Capacitor
 scripts/              البناء وتوليد الأيقونات
 ```
 
-الفحام للنقل الجامعي | Fahham — تطوير: محمد الشيخ
+الفحام للنقل الجامعي | Fahham — برمجة وتطوير محمد الشيخ
