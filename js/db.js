@@ -172,11 +172,57 @@ const DB = {
   sb: null,
   user: null, // profile الحالي
 
+
+  /* ---------- عودة OAuth إلى تطبيق أندرويد ---------- */
+  isNativeApp() {
+    return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function"
+      && window.Capacitor.isNativePlatform());
+  },
+  bindNativeDeepLinks() {
+    if (this._deepLinkBound || !this.isNativeApp()) return;
+    this._deepLinkBound = true;
+    const AppPlugin = window.Capacitor?.Plugins?.App;
+    if (AppPlugin && typeof AppPlugin.addListener === "function") {
+      AppPlugin.addListener("appUrlOpen", async (event) => {
+        if (event?.url && String(event.url).startsWith("com.fahham.transport://login-callback")) {
+          await this.handleAuthCallback(event.url);
+        }
+      });
+    }
+  },
+  async handleAuthCallback(url) {
+    try {
+      const u = new URL(url);
+      const code = u.searchParams.get("code");
+      const hash = new URLSearchParams((u.hash || "").replace(/^#/, ""));
+      const access = hash.get("access_token"), refresh = hash.get("refresh_token");
+      let session = null;
+      if (code) {
+        const { data, error } = await this.sb.auth.exchangeCodeForSession(code);
+        if (error) throw error;
+        session = data.session;
+      } else if (access && refresh) {
+        const { data, error } = await this.sb.auth.setSession({ access_token: access, refresh_token: refresh });
+        if (error) throw error;
+        session = data.session;
+      }
+      const BrowserPlugin = window.Capacitor?.Plugins?.Browser;
+      if (BrowserPlugin?.close) { try { await BrowserPlugin.close(); } catch (_) {} }
+      if (session) {
+        this.user = await this.ensureProfile(session.user);
+        if (this.onAuthChange) this.onAuthChange("signed-in");
+      }
+    } catch (e) {
+      if (this.onAuthChange) this.onAuthChange("auth-error", e);
+    }
+  },
+
   async init() {
     if (this.demo) { Demo.load(); this.user = Demo.me(); return this.user; }
     this.sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
       auth: { flowType: "pkce", detectSessionInUrl: true, persistSession: true, autoRefreshToken: true },
     });
+    this.bindNativeDeepLinks();
     /* مستمع حيّ لتغيّر الجلسة: الخروج/الدخول/استعادة كلمة السر ينعكس فوراً على الواجهة */
     this.sb.auth.onAuthStateChange(async (event, session) => {
       if (event === "PASSWORD_RECOVERY") {
@@ -227,11 +273,24 @@ const DB = {
   /* الدخول عبر Google (Supabase Auth OAuth + PKCE) */
   async signInWithGoogle() {
     if (this.demo) throw new Error("دخول Google الحقيقي يبدأ بعد ربط Supabase — جرّب الدخول التجريبي الآن.");
-    const { error } = await this.sb.auth.signInWithOAuth({
+    const native = this.isNativeApp();
+    if (native) this.bindNativeDeepLinks();
+    const { data, error } = await this.sb.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: location.origin + location.pathname },
+      options: {
+        redirectTo: native ? "com.fahham.transport://login-callback"
+                           : location.origin + location.pathname,
+        skipBrowserRedirect: native,
+        queryParams: { prompt: "select_account" },
+      },
     });
     if (error) throw new Error(authErrorAr(error));
+    if (native) {
+      if (!data?.url) throw new Error("لم يتم استلام رابط تسجيل الدخول من Google.");
+      const BrowserPlugin = window.Capacitor?.Plugins?.Browser;
+      if (BrowserPlugin?.open) await BrowserPlugin.open({ url: data.url, presentationStyle: "popover" });
+      else location.href = data.url;
+    }
   },
 
   /* إنشاء حساب بالبريد وكلمة السر. يرجع {needsConfirm:true} إن كان تأكيد البريد مفعّلاً */
