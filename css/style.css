@@ -436,3 +436,10 @@ body{background:
 .hero .brand img{width:46px;height:44px}
 .hero .brand .name{font-size:1.08rem}
 .hero .brand .tag{font-size:.68rem}
+
+.menu-card{padding:.9rem 1rem}
+.menu-row{display:flex;align-items:center;gap:.8rem;width:100%;padding:.85rem .2rem;background:none;border:0;border-top:1px solid var(--line);font:inherit;font-weight:700;color:var(--ink,#111815);text-align:right;cursor:pointer;text-decoration:none}
+.menu-row:first-of-type{border-top:0}
+.menu-ic{display:grid;place-items:center;width:42px;height:42px;border-radius:14px;background:#EBF2EE;color:#0D4F36;flex:none}
+.menu-txt{flex:1;display:flex;flex-direction:column;gap:.1rem}
+.menu-txt small{color:#5B6B64;font-weight:600}

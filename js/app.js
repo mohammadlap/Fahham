@@ -74,6 +74,10 @@ const ICON_PATHS = {
   spark: '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 16.5l.8 2.2 2.2.8-2.2.8L19 22.5l-.8-2.2-2.2-.8 2.2-.8z"/>',
   grad: '<path d="M2.5 9.5L12 5l9.5 4.5L12 14z"/><path d="M6.5 11.5V16c0 1.7 2.5 3 5.5 3s5.5-1.3 5.5-3v-4.5M21.5 9.5V15"/>',
   settings: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
+  whatsapp: '<path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3z"/><path d="M8.8 8.2c.2-.5.5-.5.8-.5h.6c.2 0 .4 0 .6.5l.7 1.7c.1.2 0 .4-.1.6l-.5.6c.6 1.1 1.6 2 2.7 2.5l.6-.5c.2-.1.4-.2.6-.1l1.7.8c.5.2.5.4.5.6v.6c0 .3-.2.6-.6.8-2.9 1-7.9-3.4-7-6.9.1-.3.2-.6.4-.7z"/>',
+  facebook: '<path d="M14.5 21v-7h2.6l.4-3h-3V9.1c0-.9.3-1.5 1.6-1.5h1.5V4.9c-.3 0-1.2-.1-2.3-.1-2.3 0-3.9 1.4-3.9 4V11H8.8v3h2.6v7z"/>',
+  headset: '<path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="13" width="4" height="6" rx="1.8"/><rect x="17" y="13" width="4" height="6" rx="1.8"/><path d="M19 19a3 3 0 0 1-3 3h-3"/>',
+  chev: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
   van: '<path d="M3 16V7a2 2 0 0 1 2-2h9v11"/><path d="M14 9h3.5L21 13v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/><path d="M3 16h2.2M8.8 17.5h6.4M18.8 17.5H21"/>',
 };
 function ic(name, size = 18) {
@@ -130,7 +134,7 @@ async function render() {
   if (!DB.user) return renderAuth();
   if (!U.profileComplete(DB.user)) return renderCompleteProfile();
   const views = {
-    trips: viewTrips, my: viewMy, driver: viewDriver, profile: viewProfile,
+    trips: viewTrips, my: viewMy, driver: viewDriver, profile: viewProfile, devContact: viewDevContact,
     admin: viewAdmin, vehicles: viewVehicles, adminTrips: viewAdminTrips, adminBookings: viewAdminBookings,
     locations: viewLocations, users: viewUsers,
   };
@@ -140,7 +144,7 @@ async function render() {
 }
 function shell(title, sub, mainHtml) {
   $app().innerHTML = `${demoBar()}${hero(title, sub)}<main>${mainHtml}
-    <p class="small muted" style="text-align:center;margin:0">الفحام للنقل الجامعي | Fahham · الإصدار 2.1.0 · ${devCredit}</p>
+    <p class="small muted" style="text-align:center;margin:0">الفحام للنقل الجامعي | Fahham · الإصدار 2.1.1 · ${devCredit}</p>
   </main>${bottomNav()}`;
   window.scrollTo(0, 0);
 }
@@ -278,7 +282,7 @@ function renderAuth() {
       <button class="btn ghost block sm" style="margin-top:.6rem" onclick="App.demoSwitch('new')">
         ${ic("spark", 16)} تجربة أول دخول (شاشة إكمال الملف)</button>
     </div>` : ""}
-    <p class="muted small" style="text-align:center">الفحام للنقل الجامعي | Fahham · الإصدار 2.1.0 · ${devCredit}</p>
+    <p class="muted small" style="text-align:center">الفحام للنقل الجامعي | Fahham · الإصدار 2.1.1 · ${devCredit}</p>
   </div>`;
   window.scrollTo(0, 0);
 }
@@ -902,8 +906,42 @@ function viewProfile() {
       <button class="btn block">حفظ التعديلات</button>
     </form>
     ${DB.demo ? `<button class="btn ghost block" onclick="App.resetDemo()">إعادة تعيين البيانات التجريبية</button>` : ""}
+    <div class="card menu-card">
+      <h3 style="margin:0 0 .4rem">التواصل والدعم</h3>
+      <button class="menu-row" onclick="App.go('devContact')">
+        <span class="menu-ic">${ic("headset", 20)}</span>
+        <span class="menu-txt">التواصل مع المطور<small>واتساب · فيسبوك · إنستغرام</small></span>
+        ${ic("chev", 18)}
+      </button>
+    </div>
     <button class="btn danger block lg" onclick="App.signOut()">${ic("logout", 18)} تسجيل الخروج</button>
-    <p class="small muted" style="text-align:center">الفحام للنقل الجامعي | Fahham · الإصدار 2.1.0 · ${devCredit}</p>
+    <p class="small muted" style="text-align:center">الفحام للنقل الجامعي | Fahham · الإصدار 2.1.1 · ${devCredit}</p>
+  `);
+}
+
+
+/* ============================ التواصل مع المطور ============================ */
+function viewDevContact() {
+  const rows = [
+    ["whatsapp", "واتساب", "+963 944 349 692", "https://wa.me/963944349692", "#25D366"],
+    ["facebook", "فيسبوك", "محمد الشيخ", "https://www.facebook.com/profile.php?id=100069691036714&mibextid=ZbWKwL", "#1877F2"],
+    ["instagram", "إنستغرام", "mh_m.d6", "https://www.instagram.com/mh_m.d6", "#E1306C"],
+  ];
+  shell("التواصل مع المطور", "برمجة وتطوير محمد الشيخ — اختر وسيلة التواصل", `
+    <div class="card" style="text-align:center">
+      <img src="./assets/logo.png" alt="" style="width:84px;height:84px;object-fit:contain">
+      <h2>محمد الشيخ</h2>
+      <p class="muted" style="margin:.3rem 0">مطوّر تطبيق الفحام للنقل الجامعي</p>
+    </div>
+    <div class="card menu-card">
+      ${rows.map(([icon, label, sub, href, color]) => `
+      <a class="menu-row" href="${href}" target="_blank" rel="noopener">
+        <span class="menu-ic" style="color:${color}">${ic(icon, 22)}</span>
+        <span class="menu-txt">${label}<small dir="auto">${sub}</small></span>
+        ${ic("chev", 18)}
+      </a>`).join("")}
+    </div>
+    <button class="btn ghost block" onclick="App.go('profile')">عودة إلى حسابي</button>
   `);
 }
 
