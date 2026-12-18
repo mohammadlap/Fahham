@@ -826,3 +826,33 @@ function byTrip(a, b) {
   return (a.trip_date + a.depart_time).localeCompare(b.trip_date + b.depart_time);
 }
 window.DB = DB;
+
+/* ---------- ذاكرة مؤقتة: انتقال فوري بين الصفحات ---------- */
+DB._cache = new Map();
+DB.clearCache = function () { DB._cache.clear(); };
+(function () {
+  const TTL = { listLocations: 120000, listVehicles: 60000, getSettings: 60000,
+    listTrips: 20000, myBookings: 20000, bookingsForDate: 20000,
+    listUsers: 30000, listNotifications: 15000 };
+  for (const [name, ttl] of Object.entries(TTL)) {
+    const orig = DB[name].bind(DB);
+    DB[name] = async (...args) => {
+      if (DB.demo) return orig(...args);
+      const key = name + JSON.stringify(args);
+      const hit = DB._cache.get(key);
+      if (hit && Date.now() - hit.at < ttl) return hit.data;
+      const data = await orig(...args);
+      DB._cache.set(key, { at: Date.now(), data });
+      return data;
+    };
+  }
+  const MUT = ["saveLocation","deleteLocation","saveVehicle","saveSettings","saveTrip","book",
+    "cancelBooking","updateBooking","setBookingStatus","driverCreateTrip","notifyTrip",
+    "markNotificationRead","markAllNotificationsRead","setRole","adminUpdateUser",
+    "adminDeleteUser","updateMyProfile","completeProfile"];
+  for (const name of MUT) {
+    if (typeof DB[name] !== "function") continue;
+    const orig = DB[name].bind(DB);
+    DB[name] = async (...args) => { const r = await orig(...args); DB.clearCache(); return r; };
+  }
+})();

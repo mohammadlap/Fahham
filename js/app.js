@@ -144,11 +144,10 @@ async function render() {
     admin: viewAdmin, vehicles: viewVehicles, adminTrips: viewAdminTrips, adminBookings: viewAdminBookings,
     locations: viewLocations, users: viewUsers,
   };
-  try {
-    await DB.ensureFixedTrips().catch((e) => console.warn("ensureFixedTrips", e));
-    await refreshNotifications().catch((e) => console.warn("notifications", e));
-    await (views[S.view] || viewTrips)();
-  }
+  /* لا ننتظر الشبكة قبل رسم الصفحة: الرحلات الثابتة والإشعارات بالخلفية */
+  if (!S._fixedDone) { S._fixedDone = true; DB.ensureFixedTrips().then(() => DB.clearCache()).catch((e) => console.warn("ensureFixedTrips", e)); }
+  refreshNotifications().catch((e) => console.warn("notifications", e));
+  try { await (views[S.view] || viewTrips)(); }
   catch (e) { fail(e); $app().innerHTML = `${demoBar()}<main><div class="card empty"><span class="big">${ic("alert", 40)}</span>${esc(e.message)}</div></main>${bottomNav()}`; }
 }
 let _seenNotificationIds = null;
@@ -167,7 +166,7 @@ async function refreshNotifications() {
 }
 function shell(title, sub, mainHtml) {
   $app().innerHTML = `${demoBar()}${hero(title, sub)}<main>${mainHtml}
-    <p class="small muted" style="text-align:center;margin:0">الفحام للنقل الجامعي | Fahham · الإصدار 2.2.2 · ${devCredit}</p>
+    <p class="small muted" style="text-align:center;margin:0">الفحام للنقل الجامعي | Fahham · الإصدار 2.2.3 · ${devCredit}</p>
   </main>${bottomNav()}`;
   window.scrollTo(0, 0);
 }
@@ -280,7 +279,7 @@ function renderAuth() {
       <button class="btn ghost block sm" style="margin-top:.6rem" onclick="App.demoSwitch('new')">
         ${ic("spark", 16)} تجربة أول دخول (شاشة إكمال الملف)</button>
     </div>` : ""}
-    <p class="muted small" style="text-align:center">الفحام للنقل الجامعي | Fahham · الإصدار 2.2.2 · ${devCredit}</p>
+    <p class="muted small" style="text-align:center">الفحام للنقل الجامعي | Fahham · الإصدار 2.2.3 · ${devCredit}</p>
   </div>`;
   window.scrollTo(0, 0);
 }
@@ -1511,6 +1510,14 @@ window.App = App;
     if (DB.user) S.view = { passenger: "trips", driver: "driver", admin: "admin" }[DB.user.role] || "trips";
   } catch (e) { console.error(e); }
   render();
+  /* جلب مسبق لبيانات الصفحات حتى يكون الانتقال فورياً */
+  if (DB.user && !DB.demo) {
+    [() => DB.listTrips(U.tomorrow()), () => DB.listLocations(true), () => DB.listVehicles(),
+     () => DB.getSettings(), () => DB.myBookings(), () => DB.listNotifications(),
+     ...(DB.user.role === "admin" ? [() => DB.listUsers(), () => DB.bookingsForDate(U.tomorrow())] : []),
+     ...(DB.user.role === "driver" ? [() => DB.bookingsForDate(U.tomorrow(), { driverOnly: true })] : []),
+    ].forEach((f) => f().catch(() => {}));
+  }
   /* تحديث عدّاد الإشعارات دورياً أثناء فتح التطبيق */
   setInterval(async () => {
     if (!DB.user || document.hidden) return;
