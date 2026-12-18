@@ -495,3 +495,27 @@ main{padding:.85rem .85rem 6.2rem;gap:.8rem}
   .hero .brand .tag{display:none}
   .hero-actions{gap:.35rem}
 }
+
+/* v2.2.2: قائمة سفلية بأسلوب وِرد، ترويسة أكبر، توقيع ظاهر */
+main{padding-bottom:calc(8.6rem + env(safe-area-inset-bottom))}
+.hero{padding:1.25rem 1.15rem 1.55rem;border-radius:0 0 36px 36px}
+.hero .brand img{width:58px;height:55px}
+.hero .brand .name{font-size:1.22rem}
+.hero .route-line{margin-top:.55rem}
+.hero .route-line svg{height:50px}
+.hero h1{font-size:1.5rem;margin-top:.25rem}
+.hero p{font-size:.96rem;margin-top:.2rem}
+.bottom-nav{bottom:0;inset-inline:0;width:100%;margin:0;border-radius:0;border:0;
+  border-top:1px solid rgba(13,79,54,.12);background:rgba(255,255,255,.82);
+  backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35);
+  box-shadow:0 -8px 28px rgba(9,58,39,.13);
+  padding:10px 8px calc(7px + env(safe-area-inset-bottom));gap:2px;overflow:visible}
+.bottom-nav button{color:#5B6B64;border-radius:14px;padding:2px 1px 3px;font-size:.72rem;gap:1px;overflow:visible}
+.bottom-nav button:hover{color:#0D4F36}
+.bottom-nav button.on{background:transparent;box-shadow:none;color:#0D4F36}
+.bottom-nav .nav-ic{display:grid;place-items:center;width:44px;height:34px;border-radius:999px;transition:.25s var(--ease)}
+.bottom-nav button.on .nav-ic{width:54px;height:54px;margin-top:-27px;color:#fff;
+  background:radial-gradient(circle at 32% 26%,rgba(255,255,255,.5),rgba(255,255,255,0) 46%),linear-gradient(160deg,#186F4E,#093A27);
+  border:1.5px solid rgba(212,175,55,.85);
+  box-shadow:0 10px 22px rgba(9,58,39,.35),inset 0 -8px 16px rgba(0,0,0,.25),inset 0 6px 12px rgba(255,255,255,.3)}
+.bottom-nav button.on .nav-ic .ic{color:#F2E2A6;transform:none}

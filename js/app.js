@@ -131,7 +131,7 @@ const NAV = {
 function bottomNav() {
   const items = NAV[DB.user.role] || NAV.passenger;
   return `<nav class="bottom-nav" aria-label="التنقل الرئيسي">${items.map(([v, icon, l]) =>
-    `<button class="${S.view === v ? "on" : ""}" onclick="App.go('${v}')" aria-current="${S.view === v ? "page" : "false"}">${ic(icon, 22)}<span>${l}</span></button>`).join("")}
+    `<button class="${S.view === v ? "on" : ""}" onclick="App.go('${v}')" aria-current="${S.view === v ? "page" : "false"}"><span class="nav-ic">${ic(icon, 22)}</span><span class="nav-lb">${l}</span></button>`).join("")}
   </nav>`;
 }
 
@@ -144,7 +144,6 @@ async function render() {
     admin: viewAdmin, vehicles: viewVehicles, adminTrips: viewAdminTrips, adminBookings: viewAdminBookings,
     locations: viewLocations, users: viewUsers,
   };
-  loading();
   try {
     await DB.ensureFixedTrips().catch((e) => console.warn("ensureFixedTrips", e));
     await refreshNotifications().catch((e) => console.warn("notifications", e));
@@ -168,7 +167,7 @@ async function refreshNotifications() {
 }
 function shell(title, sub, mainHtml) {
   $app().innerHTML = `${demoBar()}${hero(title, sub)}<main>${mainHtml}
-    <p class="small muted" style="text-align:center;margin:0">الفحام للنقل الجامعي | Fahham · الإصدار 2.2.1 · ${devCredit}</p>
+    <p class="small muted" style="text-align:center;margin:0">الفحام للنقل الجامعي | Fahham · الإصدار 2.2.2 · ${devCredit}</p>
   </main>${bottomNav()}`;
   window.scrollTo(0, 0);
 }
@@ -281,7 +280,7 @@ function renderAuth() {
       <button class="btn ghost block sm" style="margin-top:.6rem" onclick="App.demoSwitch('new')">
         ${ic("spark", 16)} تجربة أول دخول (شاشة إكمال الملف)</button>
     </div>` : ""}
-    <p class="muted small" style="text-align:center">الفحام للنقل الجامعي | Fahham · الإصدار 2.2.1 · ${devCredit}</p>
+    <p class="muted small" style="text-align:center">الفحام للنقل الجامعي | Fahham · الإصدار 2.2.2 · ${devCredit}</p>
   </div>`;
   window.scrollTo(0, 0);
 }

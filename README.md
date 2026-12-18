@@ -138,7 +138,7 @@ python3 -m http.server 8080
   https://github.com/mohammadlap/Fahham/releases/latest/download/Fahham.apk
   ```
 
-- معرّف التطبيق: `com.fahham.transport` · الإصدار 2.2.1.
+- معرّف التطبيق: `com.fahham.transport` · الإصدار 2.2.2.
 
 ## بنية المشروع
 
