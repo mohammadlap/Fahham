@@ -101,11 +101,11 @@ function seedDemo() {
     trips.push({ id: "t-out-" + i, trip_date: tmr, depart_time: "07:00", arrive_time: "08:00",
       direction: "bilyon_idlib", origin_name: "بلدة بليون", vehicle_id: v.id, vehicle_name: v.name,
       driver_id: v.driver_id, driver_name: v.driver_name, capacity: v.capacity, price: null,
-      display_price: settings.seat_price, price_scope: null, booking_close_at: close(tmr), status: "open", notes: "" });
+      display_price: settings.seat_price, price_scope: null, booking_close_at: close(tmr), status: "open", notes: "", is_extra: false });
     trips.push({ id: "t-ret-" + i, trip_date: tmr, depart_time: "15:00", arrive_time: null,
       direction: "idlib_bilyon", origin_name: "مدينة إدلب", vehicle_id: v.id, vehicle_name: v.name,
       driver_id: v.driver_id, driver_name: v.driver_name, capacity: v.capacity, price: null,
-      display_price: settings.seat_price, price_scope: null, booking_close_at: close(tmr), status: "open", notes: "" });
+      display_price: settings.seat_price, price_scope: null, booking_close_at: close(tmr), status: "open", notes: "", is_extra: false });
   });
   const people = [
     ["ليلى حسن", "female", "963991000003", "u-passenger"], ["أحمد الخطيب", "male", "963944112233"],
@@ -134,7 +134,10 @@ function seedDemo() {
     seats: 1, note: "", status: "booked", payment_status: i % 2 ? "paid" : "unpaid",
     created_at: new Date(Date.now() - (6 - i) * 36e5).toISOString(),
   }));
-  return { users, locations, vehicles, settings, trips, bookings };
+  const notifications = [{ id: "n-demo", trip_id: "t-ret-0", title: "رحلة إضافية غداً 15:00",
+    body: "إدلب ← بليون · الباص · السائق عبد الرؤوف فحام — اضغط للحجز.",
+    created_by: "u-driver-bus", created_at: new Date().toISOString(), read: false }];
+  return { users, locations, vehicles, settings, trips, bookings, notifications };
 }
 
 const Demo = {
@@ -145,6 +148,8 @@ const Demo = {
     if (!this.data || !this.data.trips.some((t) => t.trip_date === U.tomorrow())) {
       this.data = seedDemo(); this.save();
     }
+    if (!this.data.notifications) { this.data.notifications = seedDemo().notifications; }
+    this.data.trips.forEach((t) => { if (t.is_extra == null) t.is_extra = false; });
     return this.data;
   },
   save() { localStorage.setItem(DEMO_KEY, JSON.stringify(this.data)); },
@@ -414,8 +419,39 @@ const DB = {
     if (error) throw new Error(error.message);
     return data;
   },
-  /* إنشاء رحلات الغد المعتمدة دون تكرار؛ يرجع عدد الرحلات المنشأة */
-  async generateTomorrowTrips() {
+  /* الرحلتان الثابتتان لغداً لكل مركبة نشطة: تُستدعى تلقائياً عند فتح
+     التطبيق، دون تكرار، مع مزامنة السعة/السائق الحاليين. */
+  async ensureFixedTrips() {
+    if (this.demo) {
+      const tmr = U.tomorrow();
+      let created = 0;
+      for (const v of Demo.data.vehicles.filter((x) => x.is_active)) {
+        for (const slot of [
+          { depart_time: "07:00", arrive_time: "08:00", direction: "bilyon_idlib", origin_name: "بلدة بليون" },
+          { depart_time: "15:00", arrive_time: null, direction: "idlib_bilyon", origin_name: "مدينة إدلب" },
+        ]) {
+          const ex = Demo.data.trips.find((t) => t.trip_date === tmr && t.vehicle_id === v.id &&
+            t.direction === slot.direction && t.depart_time === slot.depart_time && !t.is_extra);
+          if (ex) { Object.assign(ex, { vehicle_name: v.name, driver_id: v.driver_id,
+            driver_name: v.driver_name, capacity: v.capacity }); }
+          else {
+            Demo.data.trips.push({ id: U.uid(), trip_date: tmr, ...slot, vehicle_id: v.id,
+              vehicle_name: v.name, driver_id: v.driver_id, driver_name: v.driver_name,
+              capacity: v.capacity, price: null,
+              booking_close_at: new Date(`${tmr}T00:00:00`).toISOString(),
+              status: "open", notes: "", is_extra: false });
+            created++;
+          }
+        }
+      }
+      Demo.save(); return created;
+    }
+    const { data, error } = await this.sb.rpc("ensure_fixed_trips");
+    if (error) throw new Error(error.message);
+    return data;
+  },
+  async generateTomorrowTrips() { return this.ensureFixedTrips(); },
+  async _generateTomorrowTripsOld() {
     if (this.demo) {
       const tmr = U.tomorrow();
       const settings = Demo.data.settings;
@@ -489,9 +525,10 @@ const DB = {
   async book(trip, { pickup_name, dropoff_name, gender, seats, note }) {
     if (!U.profileComplete(this.user)) throw new Error("أكمل ملفك أولاً (رقم الهاتف والجنس) قبل الحجز.");
     if (this.demo) {
-      if (trip.trip_date !== U.tomorrow()) throw new Error("الحجز متاح لرحلات اليوم التالي فقط.");
+      if (trip.is_extra ? ![U.today(), U.tomorrow()].includes(trip.trip_date)
+          : trip.trip_date !== U.tomorrow()) throw new Error("هذه الرحلة لم تعد متاحة للحجز.");
       if (trip.capacity == null) throw new Error("السعة لم تُحدد بعد لهذه المركبة، فالحجز غير مفتوح عليها.");
-      if (U.isClosed(trip)) throw new Error("أُغلق الحجز عند منتصف الليل.");
+      if (U.isClosed(trip)) throw new Error(trip.is_extra ? "انطلق وقت هذه الرحلة." : "أُغلق الحجز عند منتصف الليل.");
       const dup = Demo.data.bookings.some((b) => b.trip_id === trip.id && b.status !== "cancelled" &&
         (b.passenger_id === this.user.id || b.phone === this.user.phone));
       if (dup) throw new Error("لديك حجز مسبق على هذه الرحلة.");
@@ -526,8 +563,9 @@ const DB = {
       if (!b) throw new Error("الحجز غير موجود.");
       const trip = Demo.data.trips.find((t) => t.id === b.trip_id);
       if (this.user.role !== "admin") {
-        if (!trip || trip.trip_date !== U.tomorrow()) throw new Error("التعديل متاح لحجوزات اليوم التالي فقط.");
-        if (U.isClosed(trip)) throw new Error("انتهى وقت التعديل عند منتصف الليل.");
+        if (!trip || (trip.is_extra ? ![U.today(), U.tomorrow()].includes(trip.trip_date)
+            : trip.trip_date !== U.tomorrow())) throw new Error("هذه الرحلة لم تعد متاحة للتعديل.");
+        if (U.isClosed(trip)) throw new Error(trip.is_extra ? "انطلق وقت هذه الرحلة." : "انتهى وقت التعديل عند منتصف الليل.");
       }
       if (trip.capacity == null) throw new Error("السعة لم تُحدد بعد لهذه المركبة.");
       const others = Demo.data.bookings.filter((x) => x.trip_id === trip.id && x.id !== id && x.status !== "cancelled")
@@ -568,6 +606,78 @@ const DB = {
     if (error) throw new Error(error.message);
   },
 
+
+  /* ---------- رحلة إضافية من السائق + إشعارات داخل التطبيق ---------- */
+  async driverCreateTrip({ trip_date, depart_time, direction, note }) {
+    if (this.demo) {
+      const v = Demo.data.vehicles.find((x) => x.driver_id === this.user.id && x.is_active);
+      if (!v) throw new Error("حسابك غير مربوط بمركبة بعد — اطلب من المدير ربطك بمركبتك");
+      if (![U.today(), U.tomorrow()].includes(trip_date)) throw new Error("الرحلة الإضافية لليوم أو غداً فقط");
+      const depart = new Date(`${trip_date}T${depart_time}:00`);
+      if (depart <= new Date()) throw new Error("اختر وقتاً قادماً لم يمر بعد");
+      if (Demo.data.trips.some((t) => t.trip_date === trip_date && t.vehicle_id === v.id &&
+          t.direction === direction && t.depart_time === depart_time))
+        throw new Error("لديك رحلة أصلاً في هذا الوقت والاتجاه");
+      const trip = { id: U.uid(), trip_date, depart_time, arrive_time: null, direction,
+        origin_name: direction === "idlib_bilyon" ? "مدينة إدلب" : "بلدة بليون",
+        vehicle_id: v.id, vehicle_name: v.name, driver_id: this.user.id,
+        driver_name: v.driver_name || this.user.full_name, capacity: v.capacity, price: null,
+        booking_close_at: depart.toISOString(), status: "open", notes: note || "", is_extra: true };
+      Demo.data.trips.push(trip);
+      Demo.data.notifications.unshift({ id: U.uid(), trip_id: trip.id,
+        title: `رحلة إضافية ${trip_date === U.today() ? "اليوم" : "غداً"} ${depart_time}`,
+        body: `${U.dirLabel(direction)} · ${v.name} · السائق ${trip.driver_name} — اضغط للحجز.`,
+        created_by: this.user.id, created_at: new Date().toISOString(), read: false });
+      Demo.save(); return trip.id;
+    }
+    const { data, error } = await this.sb.rpc("driver_create_trip", {
+      p_trip_date: trip_date, p_depart_time: depart_time, p_direction: direction, p_note: note || "",
+    });
+    if (error) throw new Error(error.message);
+    return data;
+  },
+  async notifyTrip(tripId) {
+    if (this.demo) {
+      const t = Demo.data.trips.find((x) => x.id === tripId);
+      if (!t) throw new Error("الرحلة غير موجودة");
+      Demo.data.notifications.unshift({ id: U.uid(), trip_id: t.id,
+        title: `رحلة ${t.is_extra ? "إضافية " : ""}${t.trip_date === U.today() ? "اليوم" : "غداً"} ${String(t.depart_time).slice(0,5)}`,
+        body: `${U.dirLabel(t.direction)} · ${t.vehicle_name || "مركبة الفحام"} — اضغط للحجز.`,
+        created_by: this.user.id, created_at: new Date().toISOString(), read: false });
+      Demo.save(); return;
+    }
+    const { error } = await this.sb.rpc("notify_trip", { p_trip_id: tripId });
+    if (error) throw new Error(error.message);
+  },
+  async listNotifications() {
+    if (this.demo) return Demo.data.notifications.slice()
+      .sort((a,b) => String(b.created_at).localeCompare(String(a.created_at)));
+    const [{ data, error }, reads] = await Promise.all([
+      this.sb.from("notifications").select("*").order("created_at", { ascending: false }).limit(50),
+      this.sb.from("notification_reads").select("notification_id").eq("user_id", this.user.id),
+    ]);
+    if (error) throw new Error(error.message);
+    const readIds = new Set((reads.data || []).map((r) => r.notification_id));
+    return data.map((n) => ({ ...n, read: readIds.has(n.id) }));
+  },
+  async markNotificationRead(id) {
+    if (this.demo) {
+      const n = Demo.data.notifications.find((x) => x.id === id);
+      if (n) n.read = true;
+      Demo.save(); return;
+    }
+    const { error } = await this.sb.from("notification_reads")
+      .upsert({ user_id: this.user.id, notification_id: id });
+    if (error) throw new Error(error.message);
+  },
+  async markAllNotificationsRead(ids) {
+    if (this.demo) { Demo.data.notifications.forEach((n) => { n.read = true; }); Demo.save(); return; }
+    if (!ids.length) return;
+    const { error } = await this.sb.from("notification_reads")
+      .upsert(ids.map((id) => ({ user_id: this.user.id, notification_id: id })));
+    if (error) throw new Error(error.message);
+  },
+
   /* ---------- المستخدمون (المدير) ---------- */
   async listUsers() {
     if (this.demo) return Demo.data.users.slice();
@@ -582,6 +692,45 @@ const DB = {
       return;
     }
     const { error } = await this.sb.from("profiles").update({ role }).eq("id", id);
+    if (error) throw new Error(error.message);
+  },
+  async adminUpdateUser(id, { full_name, phone, gender, role }) {
+    if (this.demo) {
+      const u = Demo.data.users.find((x) => x.id === id);
+      if (!u) throw new Error("المستخدم غير موجود");
+      if (phone && Demo.data.users.some((x) => x.id !== id && x.phone === phone))
+        throw new Error("هذا الرقم مستخدم في حساب آخر");
+      Object.assign(u, { full_name, phone, gender, role });
+      Demo.data.vehicles.filter((v) => v.driver_id === id).forEach((v) => { v.driver_name = full_name; });
+      Demo.save(); return;
+    }
+    const { error } = await this.sb.rpc("admin_update_user", {
+      p_user_id: id, p_full_name: full_name, p_phone: phone, p_gender: gender, p_role: role,
+    });
+    if (error) throw new Error(error.message);
+  },
+  async adminSetUserPassword(id, password) {
+    if (this.demo) {
+      const accounts = demoAccounts();
+      const a = accounts.find((x) => x.userId === id);
+      if (a) a.password = password;
+      saveDemoAccounts(accounts); return;
+    }
+    const { error } = await this.sb.rpc("admin_set_user_password", {
+      p_user_id: id, p_password: password,
+    });
+    if (error) throw new Error(error.message);
+  },
+  async adminDeleteUser(id) {
+    if (this.demo) {
+      Demo.data.users = Demo.data.users.filter((x) => x.id !== id);
+      Demo.data.bookings.forEach((b) => { if (b.passenger_id === id) b.passenger_id = null; });
+      Demo.data.vehicles.forEach((v) => { if (v.driver_id === id) v.driver_id = null; });
+      Demo.data.trips.forEach((t) => { if (t.driver_id === id) t.driver_id = null; });
+      saveDemoAccounts(demoAccounts().filter((a) => a.userId !== id));
+      Demo.save(); return;
+    }
+    const { error } = await this.sb.rpc("admin_delete_user", { p_user_id: id });
     if (error) throw new Error(error.message);
   },
   async updateMyProfile(patch) {

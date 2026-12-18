@@ -17,7 +17,6 @@ const Exporter = {
         "نقطة النزول": b.dropoff_name,
         "المقاعد": b.seats,
         "الحالة": U.statusLabel(b.status),
-        "الدفع النقدي": U.paymentLabel(b.payment_status),
         "سعر المقعد": price == null ? "يحدده المدير" : Number(price),
         "الإجمالي": price == null ? "يحدده المدير" : Number(price) * b.seats,
         "نطاق السعر": U.priceScopeLabel(b.trip && b.trip.price_scope) || "غير محدد بعد",
@@ -38,7 +37,7 @@ const Exporter = {
     if (window.XLSX) {
       const ws = XLSX.utils.json_to_sheet(rows);
       ws["!cols"] = [{ wch: 5 }, { wch: 24 }, { wch: 15 }, { wch: 9 }, { wch: 24 }, { wch: 28 },
-        { wch: 9 }, { wch: 12 }, { wch: 15 }, { wch: 13 }, { wch: 13 }, { wch: 16 },
+        { wch: 9 }, { wch: 12 }, { wch: 13 }, { wch: 13 }, { wch: 16 },
         { wch: 16 }, { wch: 20 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 22 }];
       if (!ws["!views"]) ws["!views"] = [];
       ws["!views"].push({ rightToLeft: true });
@@ -67,17 +66,10 @@ const Exporter = {
     const females = seats - males;
     const byDropoff = {};
     bookings.forEach((b) => { byDropoff[b.dropoff_name] = (byDropoff[b.dropoff_name] || 0) + b.seats; });
-    let collected = 0, remaining = 0, unpriced = 0;
-    bookings.forEach((b) => {
-      const price = U.tripPrice(b.trip || {});
-      if (price == null) { unpriced++; return; }
-      if (b.payment_status === "paid") collected += price * b.seats;
-      else remaining += price * b.seats;
-    });
     const table = (items) => `
       <table class="rep"><thead><tr>
         <th>#</th><th>الاسم</th><th>الهاتف</th><th>الجنس</th><th>الصعود</th>
-        <th>النزول</th><th>المقاعد</th><th>المركبة / السائق</th><th>الدفع النقدي</th><th>السعر</th><th>الحالة</th>
+        <th>النزول</th><th>المقاعد</th><th>المركبة / السائق</th><th>السعر</th><th>الحالة</th>
       </tr></thead><tbody>
       ${items.map((b, i) => `<tr>
         <td>${i + 1}</td><td><b>${U.esc(b.passenger_name)}</b></td>
@@ -85,21 +77,17 @@ const Exporter = {
         <td>${U.genderLabel(b.gender)}</td><td>${U.esc(b.pickup_name)}</td>
         <td>${U.esc(b.dropoff_name)}</td><td>${b.seats}</td>
         <td>${U.esc((b.trip && b.trip.vehicle_name) || "—")}<br>${U.esc((b.trip && b.trip.driver_name) || "لم يُحدد بعد")}</td>
-        <td>${U.paymentLabel(b.payment_status)}</td>
         <td>${U.tripPrice(b.trip || {}) == null ? "يحدده المدير" : U.fmtPrice(U.tripPrice(b.trip || {}) * b.seats)}</td>
         <td>${U.statusLabel(b.status)}${b.note ? "<br>" + U.esc(b.note) : ""}</td>
       </tr>`).join("")}
       </tbody></table>`;
     document.getElementById("print-area").innerHTML = `
       <div class="rep-head">
-        <div style="display:flex;align-items:center;gap:4mm"><img src="./assets/logo.png" alt="" style="width:16mm;height:15mm;object-fit:contain"><div><h1>الفحام للنقل الجامعي | Fahham</h1><div class="small">نقل الطلاب بليون ⇄ إدلب · الدفع نقداً</div><div>${U.esc(title)}</div></div></div>
+        <div style="display:flex;align-items:center;gap:4mm"><img src="./assets/logo.png" alt="" style="width:16mm;height:15mm;object-fit:contain"><div><h1>الفحام للنقل الجامعي | Fahham</h1><div class="small">نقل الطلاب بليون ⇄ إدلب</div><div>${U.esc(title)}</div></div></div>
         <div class="meta">${U.esc(subtitle || "")}<br>طُبع في ${U.fmtDate(U.today())}</div>
       </div>
       <div class="rep-summary">
         <div>المقاعد: ${seats}</div><div>ذكور: ${males}</div><div>إناث: ${females}</div>
-        <div>المحصّل نقداً: ${U.fmtPrice(collected) || "0 ل.س"}</div>
-        <div>المتبقي نقداً: ${U.fmtPrice(remaining) || "0 ل.س"}</div>
-        ${unpriced ? `<div>السعر غير مضبوط لـ ${unpriced} حجزاً</div>` : ""}
         ${Object.entries(byDropoff).map(([k, v]) => `<div>${U.esc(k)}: ${v}</div>`).join("")}
       </div>
       ${groups && groups.length > 1

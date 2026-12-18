@@ -443,3 +443,55 @@ body{background:
 .menu-ic{display:grid;place-items:center;width:42px;height:42px;border-radius:14px;background:#EBF2EE;color:#0D4F36;flex:none}
 .menu-txt{flex:1;display:flex;flex-direction:column;gap:.1rem}
 .menu-txt small{color:#5B6B64;font-weight:600}
+
+/* v2.2.0: موبايل أولاً — شاشات أقصر، جرس إشعارات، فرز واضح */
+.hero{padding:.85rem 1rem 1.05rem;border-radius:0 0 28px 28px}
+.hero .route-line{margin-top:.35rem}
+.hero .route-line svg{height:34px}
+.hero h1{font-size:1.22rem;margin-top:.1rem}
+.hero p{font-size:.88rem;margin-top:.12rem}
+main{padding:.85rem .85rem 6.2rem;gap:.8rem}
+.card{padding:.95rem}
+.trip{padding:1rem}
+.btn{padding:.72rem 1.1rem}
+.btn.lg{padding:.85rem 1.2rem}
+.input,select.input,textarea.input{padding:.7rem .9rem}
+.field{margin-bottom:.75rem}
+.stat{padding:.75rem .4rem}
+.stat .v{font-size:1.45rem}
+.auth-wrap{gap:.85rem;padding-bottom:1.6rem}
+.auth-hero{padding:1.15rem 1.2rem 1.2rem;border-radius:0 0 30px 30px}
+.auth-hero .brand img{width:72px;height:68px}
+.auth-hero .brand .name{font-size:1.45rem}
+.auth-hero h1{font-size:1.35rem;margin-top:.45rem}
+.auth-hero .route-line svg{height:34px}
+.auth-points{margin-top:.7rem}
+.auth-card{padding:1.05rem}
+.auth-tabs{margin-bottom:.9rem}
+.bell-btn{position:relative}
+.bell-badge{position:absolute;top:-6px;inset-inline-end:-6px;min-width:20px;height:20px;
+  padding:0 5px;border-radius:999px;background:#DC2626;color:#fff;font-size:.72rem;
+  font-weight:800;display:grid;place-items:center;border:2px solid #093A27}
+.notif{display:flex;align-items:center;gap:.8rem;width:100%;text-align:right;cursor:pointer;font:inherit;color:var(--ink)}
+.notif.unread{border-color:var(--amber-500);background:#FDF8E3}
+.sort-label{font-weight:800;color:var(--navy-900);display:flex;align-items:center;gap:.4rem}
+.sort-chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.15rem;scrollbar-width:none}
+.sort-chips::-webkit-scrollbar{display:none}
+.sort-chips .chip{flex:none}
+.user-actions{display:flex;gap:.4rem;flex:none}
+.user-actions .icon-btn{padding:.55rem}
+@media(max-width:420px){
+  .brand .name{font-size:1rem}
+  .hero-icon-btn,.avatar-btn{width:40px;height:40px}
+  .stats{gap:.55rem}
+  .trip-dir{font-size:1.05rem}
+  .trip-time{font-size:1.3rem}
+}
+@media(max-width:520px){
+  .hero-top{gap:.35rem}
+  .hero .brand{gap:.4rem}
+  .hero .brand img{width:38px;height:36px}
+  .hero .brand .name{font-size:.92rem}
+  .hero .brand .tag{display:none}
+  .hero-actions{gap:.35rem}
+}

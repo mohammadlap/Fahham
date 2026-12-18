@@ -16,6 +16,9 @@ const S = {
   currentList: [],             // القائمة المعروضة حالياً (للتصدير)
   currentGroups: null,
   locations: [],
+  notifications: [],
+  unread: 0,
+  usersCache: [],
 };
 
 const $app = () => document.getElementById("app");
@@ -54,7 +57,6 @@ const ICON_PATHS = {
   message: '<path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01" stroke-width="2.6"/>',
   check: '<path d="M4.5 12.5l5 5L19.5 6.5"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
-  cash: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9.5h.01M18 14.5h.01" stroke-width="2.4"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20.5 20.5L16.7 16.7"/>',
@@ -77,6 +79,9 @@ const ICON_PATHS = {
   whatsapp: '<path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3z"/><path d="M8.8 8.2c.2-.5.5-.5.8-.5h.6c.2 0 .4 0 .6.5l.7 1.7c.1.2 0 .4-.1.6l-.5.6c.6 1.1 1.6 2 2.7 2.5l.6-.5c.2-.1.4-.2.6-.1l1.7.8c.5.2.5.4.5.6v.6c0 .3-.2.6-.6.8-2.9 1-7.9-3.4-7-6.9.1-.3.2-.6.4-.7z"/>',
   facebook: '<path d="M14.5 21v-7h2.6l.4-3h-3V9.1c0-.9.3-1.5 1.6-1.5h1.5V4.9c-.3 0-1.2-.1-2.3-.1-2.3 0-3.9 1.4-3.9 4V11H8.8v3h2.6v7z"/>',
   headset: '<path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="13" width="4" height="6" rx="1.8"/><rect x="17" y="13" width="4" height="6" rx="1.8"/><path d="M19 19a3 3 0 0 1-3 3h-3"/>',
+  tag: '<path d="M3.5 12.5v-9h9L21 12l-8.5 8.5z"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/>',
+  bell: '<path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/>',
   chev: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
   van: '<path d="M3 16V7a2 2 0 0 1 2-2h9v11"/><path d="M14 9h3.5L21 13v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/><path d="M3 16h2.2M8.8 17.5h6.4M18.8 17.5H21"/>',
 };
@@ -92,7 +97,7 @@ function demoBar() {
   if (!DB.demo) return "";
   const role = DB.user ? DB.user.role : null;
   return `<div class="demo-bar">
-    <span>وضع المعاينة — الأسطول والنقاط والمواعيد حقيقية، والسعات والسعر تجريبيان للمعاينة فقط</span>
+    <span>وضع المعاينة — النقاط والمواعيد حقيقية، والسعات تجريبية للمعاينة فقط</span>
     ${role ? `<div class="role-switch" role="tablist" aria-label="تبديل الدور للتجربة">
       ${[["passenger", "راكب"], ["driver", "سائق"], ["admin", "مدير"]].map(([r, l]) =>
         `<button class="${role === r ? "on" : ""}" onclick="App.demoSwitch('${r}')">${l}</button>`).join("")}
@@ -108,6 +113,7 @@ function hero(title, sub) {
         <div><div class="name">الفحام للنقل الجامعي</div><div class="tag">FAHHAM · بليون ⇄ إدلب</div></div>
       </div>
       <div class="hero-actions">
+      <button class="hero-icon-btn bell-btn" title="الإشعارات" aria-label="الإشعارات" onclick="App.go('notifications')">${ic("bell", 19)}${S.unread ? `<span class="bell-badge">${S.unread > 9 ? "9+" : S.unread}</span>` : ""}</button>
       <button class="hero-icon-btn" title="تسجيل الخروج" aria-label="تسجيل الخروج" onclick="App.signOut()">${ic("logout", 19)}</button>
       <button class="avatar-btn" title="حسابي" aria-label="حسابي" onclick="App.go('profile')">${u.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover">` : esc((u.full_name || "؟").trim()[0])}</button>
       </div>
@@ -134,51 +140,46 @@ async function render() {
   if (!DB.user) return renderAuth();
   if (!U.profileComplete(DB.user)) return renderCompleteProfile();
   const views = {
-    trips: viewTrips, my: viewMy, driver: viewDriver, profile: viewProfile, devContact: viewDevContact,
+    trips: viewTrips, my: viewMy, driver: viewDriver, profile: viewProfile, devContact: viewDevContact, notifications: viewNotifications,
     admin: viewAdmin, vehicles: viewVehicles, adminTrips: viewAdminTrips, adminBookings: viewAdminBookings,
     locations: viewLocations, users: viewUsers,
   };
   loading();
-  try { await (views[S.view] || viewTrips)(); }
+  try {
+    await DB.ensureFixedTrips().catch((e) => console.warn("ensureFixedTrips", e));
+    await refreshNotifications().catch((e) => console.warn("notifications", e));
+    await (views[S.view] || viewTrips)();
+  }
   catch (e) { fail(e); $app().innerHTML = `${demoBar()}<main><div class="card empty"><span class="big">${ic("alert", 40)}</span>${esc(e.message)}</div></main>${bottomNav()}`; }
+}
+let _seenNotificationIds = null;
+async function refreshNotifications() {
+  if (!DB.user) { S.notifications = []; S.unread = 0; return; }
+  const list = await DB.listNotifications();
+  const fresh = list.filter((n) => !n.read && n.created_by !== DB.user.id);
+  if (_seenNotificationIds && "Notification" in window && Notification.permission === "granted") {
+    fresh.filter((n) => !_seenNotificationIds.has(n.id)).slice(0, 3).forEach((n) => {
+      try { new Notification(n.title, { body: n.body, icon: "./assets/icon-192.png" }); } catch {}
+    });
+  }
+  _seenNotificationIds = new Set(list.map((n) => n.id));
+  S.notifications = list;
+  S.unread = fresh.length;
 }
 function shell(title, sub, mainHtml) {
   $app().innerHTML = `${demoBar()}${hero(title, sub)}<main>${mainHtml}
-    <p class="small muted" style="text-align:center;margin:0">الفحام للنقل الجامعي | Fahham · الإصدار 2.1.1 · ${devCredit}</p>
+    <p class="small muted" style="text-align:center;margin:0">الفحام للنقل الجامعي | Fahham · الإصدار 2.2.0 · ${devCredit}</p>
   </main>${bottomNav()}`;
   window.scrollTo(0, 0);
 }
 
-/* سعر الرحلة المعروض مع نطاقه إن ضبطه المدير؛ لا ادعاء نطاق قبل ضبطه */
+/* سعر المقعد فقط كما اعتُمد: يحدده المدير، وإن لم يُضبط يظهر ذلك دون اختراع رقم */
 function priceHtml(t, seats = 1) {
   const price = U.tripPrice(t);
-  if (price == null) return `<span class="badge warn">${ic("cash",15)} السعر يحدده المدير</span>`;
+  if (price == null) return `<span class="badge warn">${ic("tag",15)} السعر يحدده المدير</span>`;
   const scope = U.priceScopeLabel(t.price_scope);
   const total = seats > 1 ? ` · الإجمالي ${U.fmtPrice(price * seats)}` : "";
-  return `<span class="price">${ic("cash",15)} ${U.fmtPrice(price)}${scope ? " " + scope : ""}${total}${DB.demo ? " (تجريبي للمعاينة)" : ""}</span>`;
-}
-function cashSummary(bookings) {
-  let collected = 0, remaining = 0, paidCount = 0, unpaidCount = 0, unpriced = 0;
-  for (const b of bookings) {
-    const price = U.tripPrice(b.trip || {});
-    if (b.payment_status === "paid") paidCount++; else unpaidCount++;
-    if (price == null) { unpriced++; continue; }
-    if (b.payment_status === "paid") collected += price * b.seats;
-    else remaining += price * b.seats;
-  }
-  return { collected, remaining, paidCount, unpaidCount, unpriced };
-}
-function cashHtml(bookings) {
-  const c = cashSummary(bookings);
-  return `<div class="card" style="padding:.8rem 1rem">
-    <div class="section-title"><h2 style="font-size:1rem">${ic("cash",15)} الدفع النقدي (كاش)</h2>
-      <span class="badge ${c.unpaidCount ? "warn" : "ok"}">${c.paidCount} مدفوع · ${c.unpaidCount} غير مدفوع</span></div>
-    <div class="trip-meta">
-      <span>المحصّل: <b>${U.fmtPrice(c.collected) || "0 ل.س"}</b></span>
-      <span>المتبقي: <b>${U.fmtPrice(c.remaining) || "0 ل.س"}</b></span>
-      ${c.unpriced ? `<span class="badge warn">السعر غير مضبوط لـ ${c.unpriced} حجزاً</span>` : ""}
-      ${DB.demo ? `<span class="badge warn">أرقام تجريبية للمعاينة</span>` : ""}
-    </div></div>`;
+  return `<span class="price">${ic("tag",15)} ${U.fmtPrice(price)}${scope ? " " + scope : ""}${total}${DB.demo ? " (تجريبي للمعاينة)" : ""}</span>`;
 }
 
 /* ============================ الدخول والتسجيل ============================ */
@@ -189,11 +190,9 @@ function authHero() {
       <div><div class="name">الفحام للنقل الجامعي</div><div class="tag">FAHHAM · نقل الطلاب</div></div></div>
     <div class="route-line">${routeSvg}</div>
     <h1>مقعدك في سرفيس الغد،<br>محجوز من اليوم</h1>
-    <p>باص وثلاثة سرافيس من بليون إلى إدلب 7:00 صباحاً، وعودة ثابتة 3:00 عصراً.</p>
     <div class="auth-points">
       <span>${ic("calendar", 15)} الحجز لليوم التالي</span>
       <span>${ic("clock", 15)} حتى منتصف الليل</span>
-      <span>${ic("cash", 15)} الدفع نقداً</span>
     </div>
   </div>`;
 }
@@ -273,7 +272,7 @@ function renderAuth() {
     ${DB.demo ? `<div class="card demo-card">
       <div class="section-title"><h2>دخول تجريبي سريع</h2><span class="badge warn">معاينة</span></div>
       <p class="muted small">جرّب التطبيق بكل الأدوار، أو أنشئ حساب بريد تجريبياً من الأعلى.
-      الأسطول والنقاط والمواعيد حقيقية، أما السعات والسعر فتجريبيان للمعاينة فقط.</p>
+      النقاط والمواعيد حقيقية، أما السعات فتجريبية للمعاينة فقط.</p>
       <div class="demo-entry">
         <button onclick="App.demoSwitch('passenger')">${ic("grad", 24)}<span>طالب</span></button>
         <button onclick="App.demoSwitch('driver')">${ic("bus", 24)}<span>سائق</span></button>
@@ -282,7 +281,7 @@ function renderAuth() {
       <button class="btn ghost block sm" style="margin-top:.6rem" onclick="App.demoSwitch('new')">
         ${ic("spark", 16)} تجربة أول دخول (شاشة إكمال الملف)</button>
     </div>` : ""}
-    <p class="muted small" style="text-align:center">الفحام للنقل الجامعي | Fahham · الإصدار 2.1.1 · ${devCredit}</p>
+    <p class="muted small" style="text-align:center">الفحام للنقل الجامعي | Fahham · الإصدار 2.2.0 · ${devCredit}</p>
   </div>`;
   window.scrollTo(0, 0);
 }
@@ -343,19 +342,21 @@ function tripCard(t, { admin = false } = {}) {
   const capKnown = t.capacity != null;
   const left = capKnown ? t.capacity - booked : null;
   const closed = U.isClosed(t);
-  const notTomorrow = t.trip_date !== U.tomorrow();
+  const bookableDate = t.is_extra
+    ? [U.today(), U.tomorrow()].includes(t.trip_date)
+    : t.trip_date === U.tomorrow();
   const pct = capKnown && t.capacity ? Math.min(100, Math.round((booked / t.capacity) * 100)) : 0;
-  const canBook = !closed && !notTomorrow && capKnown && left > 0;
+  const canBook = !closed && bookableDate && capKnown && left > 0;
   const reason = t.status === "cancelled" ? "الرحلة ملغاة"
     : t.status === "done" ? "انتهت الرحلة"
-    : notTomorrow ? "الحجز لليوم التالي فقط"
-    : closed ? "أُغلق الحجز عند منتصف الليل"
+    : !bookableDate ? "الحجز لليوم التالي فقط"
+    : closed ? (t.is_extra ? "انطلق وقت الرحلة" : "أُغلق الحجز عند منتصف الليل")
     : !capKnown ? "السعة لم تُحدد بعد — الحجز غير مفتوح"
     : left <= 0 ? "اكتملت المقاعد" : "الحجز مفتوح";
   return `<article class="card trip">
     <div class="trip-head">
       <div>
-        <div class="trip-dir">${ic("bus",17)} ${U.dirLabel(t.direction)}</div>
+        <div class="trip-dir">${ic("bus",17)} ${U.dirLabel(t.direction)} ${t.is_extra ? `<span class="badge coral">إضافية</span>` : ""}</div>
         <div class="trip-meta">
           <span>${ic("van",15)} <b>${esc(t.vehicle_name || "مركبة غير مسندة")}</b></span>
           <span>${ic("user",15)} ${esc(t.driver_name || "السائق لم يُحدد بعد")}</span>
@@ -374,7 +375,6 @@ function tripCard(t, { admin = false } = {}) {
         ? `<span>${ic("seat",15)} محجوز <b>${booked}</b> · متاح <b>${left}</b> من ${t.capacity} مقعداً${DB.demo ? " (سعة تجريبية للمعاينة)" : ""}</span>`
         : `<span class="badge warn">${ic("seat",15)} السعة لم تُحدد بعد · محجوز ${booked}</span>`}
       ${priceHtml(t)}
-      <span>${ic("cash",15)} الدفع نقداً للسائق</span>
       <span>${ic("clock",15)} التعديل/الإلغاء حتى ${U.fmtClose(t.booking_close_at)}</span>
       ${t.status === "cancelled" ? `<span class="badge off">ملغاة</span>` : t.status === "done" ? `<span class="badge off">انتهت</span>` : ""}
     </div>
@@ -383,6 +383,7 @@ function tripCard(t, { admin = false } = {}) {
       <span class="small muted">${canBook ? `<span class="dot dot-green"></span>` : ic("lock", 14)} ${reason}</span>
       ${admin
         ? `<span style="display:flex;gap:.45rem">
+             <button class="btn ghost sm" onclick="App.notifyTrip('${t.id}')">${ic("bell",14)} إشعار</button>
              <button class="btn ghost sm" onclick="App.editTrip('${t.id}')">${ic("pencil",14)} تعديل</button>
              ${t.status === "open" ? `<button class="btn danger sm" onclick="App.cancelTrip('${t.id}')">إلغاء الرحلة</button>` : ""}
            </span>`
@@ -392,31 +393,25 @@ function tripCard(t, { admin = false } = {}) {
 }
 
 async function viewTrips() {
-  /* الحجز لرحلات اليوم التالي فقط — لا منتقي تاريخ للطالب */
-  S.date = U.tomorrow();
-  const [trips, mine] = await Promise.all([DB.listTrips(S.date), DB.myBookings()]);
+  /* الثابتة لغداً، والإضافية التي أعلنها السائق لليوم/غداً */
+  const [todayTrips, tomorrowTrips, mine] = await Promise.all([
+    DB.listTrips(U.today()), DB.listTrips(U.tomorrow()), DB.myBookings()]);
+  const trips = [...todayTrips.filter((t) => t.is_extra && !U.isClosed(t)), ...tomorrowTrips]
+    .sort((a, b) => (a.trip_date + a.depart_time).localeCompare(b.trip_date + b.depart_time));
   trips.forEach((t) => (S.tripsCache[t.id] = t));
   const myTripIds = new Set(mine.filter((b) => b.status !== "cancelled").map((b) => b.trip_id));
   const shown = trips.filter((t) => S.dirFilter === "all" || t.direction === S.dirFilter);
-  shell("رحلات الغد", `أهلاً ${DB.user.full_name} — احجز مقعدك قبل منتصف الليل`, `
-    <div class="card" style="padding:.85rem 1rem">
-      <div class="trip-meta" style="margin:0">
-        <span>${ic("van",15)} الأسطول: باص وثلاثة سرافيس (سعة إجمالية تقريبية 100 راكب)</span>
-        <span>${ic("clock",15)} الذهاب 7:00 صباحاً · وصول متوقع 8:00</span>
-        <span>${ic("clock",15)} العودة الثابتة 3:00 عصراً</span>
-        <span>${ic("cash",15)} الدفع نقداً للسائق</span>
-      </div>
-    </div>
+  shell("الرحلات", `أهلاً ${DB.user.full_name} — احجز مقعدك`, `
     <div class="toolbar">
       <div class="chips">
-        ${[["all", "كل الاتجاهات"], ["bilyon_idlib", "بليون ← إدلب 7:00"], ["idlib_bilyon", "إدلب ← بليون (عودة)"]]
+        ${[["all", "كل الاتجاهات"], ["bilyon_idlib", "بليون ← إدلب"], ["idlib_bilyon", "إدلب ← بليون"]]
           .map(([v, l]) => `<button class="chip ${S.dirFilter === v ? "on" : ""}" onclick="App.setDir('${v}')">${l}</button>`).join("")}
       </div>
     </div>
-    <div class="section-title"><h2>${U.fmtDate(S.date)}</h2><span class="badge ok">${shown.length} رحلة</span></div>
+    <div class="section-title"><h2>اليوم وغداً</h2><span class="badge ok">${shown.length} رحلة</span></div>
     ${shown.length ? shown.map((t) => tripCard(t) +
-      (myTripIds.has(t.id) ? `<p class="small" style="margin:-.5rem .4rem 0;color:var(--emerald-2);font-weight:800">${ic("ticket",16)} لديك حجز على هذه الرحلة — عدّله أو ألغه من «حجوزاتي» قبل منتصف الليل</p>` : "")).join("")
-      : `<div class="card empty"><span class="big">${ic("bus", 42)}</span>لم تُنشأ رحلات الغد بعد.<br>عد لاحقاً، أو تواصل مع إدارة الفحام للنقل الجامعي.</div>`}
+      (myTripIds.has(t.id) ? `<p class="small" style="margin:-.5rem .4rem 0;color:var(--navy-700);font-weight:800">${ic("ticket",16)} لديك حجز على هذه الرحلة — من «حجوزاتي»</p>` : "")).join("")
+      : `<div class="card empty"><span class="big">${ic("bus", 42)}</span>لا رحلات متاحة الآن.</div>`}
   `);
 }
 
@@ -444,7 +439,6 @@ async function bookingSheet(t, booking = null) {
           ? `<span class="badge warn">السعة لم تُحدد بعد</span>`
           : `<span>${ic("seat",15)} محجوز ${booked} · متاح ${left} من ${t.capacity}${DB.demo ? " (سعة تجريبية للمعاينة)" : ""}</span>`}
         ${priceHtml(t, booking ? booking.seats : 1)}
-        <span>${ic("cash",15)} الدفع نقداً (كاش) للسائق</span>
         <span>${ic("clock",15)} التعديل/الإلغاء حتى ${U.fmtClose(t.booking_close_at)}</span>
       </div>
     </div>
@@ -473,7 +467,7 @@ async function bookingSheet(t, booking = null) {
         <input class="input" id="b-note" value="${esc(booking ? booking.note || "" : "")}" placeholder="مثال: معي حقيبة، أو سأنتظر عند النقطة"></div>
       <button class="btn coral block" id="b-btn">${booking ? "حفظ تعديل الحجز" : "تأكيد الحجز"}</button>
       <p class="small muted" style="text-align:center;margin:.6rem 0 0">
-        الدفع نقداً للسائق. يمكنك تعديل الحجز أو إلغاؤه من «حجوزاتي» حتى منتصف الليل (${U.fmtClose(t.booking_close_at)}).</p>
+        يمكنك تعديل الحجز أو إلغاؤه من «حجوزاتي» حتى ${U.fmtClose(t.booking_close_at)}.</p>
     </form>`);
 }
 async function openBooking(tripId) {
@@ -492,22 +486,20 @@ async function openEditBooking(bookingId) {
 
 /* ============================ حجوزاتي ============================ */
 async function viewMy() {
-  const mine = await DB.myBookings();
-  const settings = await DB.getSettings().catch(() => ({ seat_price: null, price_scope: null }));
-  mine.forEach((b) => { if (b.trip) { b.trip.display_price = settings.seat_price; b.trip.price_scope = settings.price_scope; } });
+  const mine = await enrichPrices(await DB.myBookings());
   const active = mine.filter((b) => b.status !== "cancelled");
   const past = mine.filter((b) => b.status === "cancelled");
   const card = (b) => {
     const t = b.trip || {};
-    const canEdit = b.status === "booked" && t.trip_date === U.tomorrow() &&
+    const canEdit = b.status === "booked" &&
+      (t.is_extra ? [U.today(), U.tomorrow()].includes(t.trip_date) : t.trip_date === U.tomorrow()) &&
       t.booking_close_at && new Date(t.booking_close_at) > new Date();
     return `<article class="card trip">
       <div class="trip-head"><div>
         <div class="trip-dir">${ic("ticket",16)} ${U.dirLabel(t.direction)}</div>
         <div class="trip-meta"><span>${ic("calendar",15)} ${U.fmtDate(t.trip_date)}</span><span>${ic("clock",15)} ${U.fmtTime(t.depart_time)}</span>
         ${t.arrive_time ? `<span>وصول متوقع ${U.fmtTime(t.arrive_time)}</span>` : ""}
-        <span class="badge ${b.status === "cancelled" ? "off" : "ok"}">${U.statusLabel(b.status)}</span>
-        <span class="badge ${b.payment_status === "paid" ? "ok" : "warn"}">${U.paymentLabel(b.payment_status)}</span></div>
+        <span class="badge ${b.status === "cancelled" ? "off" : "ok"}">${U.statusLabel(b.status)}</span></div>
       </div></div>
       <div class="trip-meta">
         <span>${ic("van",15)} ${esc(t.vehicle_name || "مركبة غير مسندة")}</span>
@@ -516,7 +508,6 @@ async function viewMy() {
         <span><span class="dot dot-red"></span> تنزل عند: <b>${esc(b.dropoff_name)}</b></span>
         <span>${ic("seat",15)} ${b.seats} مقعد</span><span>${U.genderLabel(b.gender)}</span>
         ${priceHtml(t, b.seats)}
-        <span>${ic("cash",15)} الدفع نقداً للسائق</span>
       </div>
       ${b.note ? `<p class="small muted">${ic("file",14)} ${esc(b.note)}</p>` : ""}
       ${canEdit ? `<div class="trip-foot"><span class="small muted">التعديل/الإلغاء متاح حتى ${U.fmtClose(t.booking_close_at)}</span>
@@ -526,7 +517,7 @@ async function viewMy() {
         </span></div>` : ""}
     </article>`;
   };
-  shell("حجوزاتي", "مقاعدك وحالة الدفع النقدي في مكان واحد", `
+  shell("حجوزاتي", "مقاعدك المحجوزة في مكان واحد", `
     ${active.length ? active.map(card).join("")
       : `<div class="card empty"><span class="big">${ic("ticket", 42)}</span>لا حجوزات نشطة بعد.<br>
          <button class="btn coral sm" style="margin-top:.7rem" onclick="App.go('trips')">احجز رحلة الغد</button></div>`}
@@ -576,7 +567,6 @@ function passengerCard(b, { driverActions = false } = {}) {
         <span class="badge ${b.gender}">${U.genderLabel(b.gender)}</span>
         ${b.seats > 1 ? `<span class="badge coral">${b.seats} مقاعد</span>` : ""}
         ${b.status !== "booked" ? `<span class="badge ${b.status === "boarded" ? "ok" : "warn"}">${U.statusLabel(b.status)}</span>` : ""}
-        <span class="badge ${b.payment_status === "paid" ? "ok" : "warn"}">${U.paymentLabel(b.payment_status)}</span>
       </div>
       <div class="p-meta">
         <span><span class="dot dot-green"></span> ${esc(b.pickup_name)}</span><span><span class="dot dot-red"></span> ${esc(b.dropoff_name)}</span>
@@ -588,14 +578,12 @@ function passengerCard(b, { driverActions = false } = {}) {
       ${b.note ? `<div class="small muted">${ic("file",14)} ${esc(b.note)}</div>` : ""}
       <div class="p-actions">
         <a class="icon-btn" href="${U.telLink(b.phone)}">${ic("phone",15)} اتصال</a>
-        <a class="icon-btn wa" href="${U.waLink(b.phone)}" target="_blank" rel="noopener">${ic("message",15)} واتساب</a>
+        <a class="icon-btn wa" href="${U.waLink(b.phone)}" target="_blank" rel="noopener">${ic("whatsapp",15)} واتساب</a>
         ${driverActions ? `
           <button class="icon-btn ${b.status === "boarded" ? "boarded" : ""}"
             onclick="App.setStatus('${b.id}','${b.status === "boarded" ? "booked" : "boarded"}')">${ic("check",15)} ركب</button>
           <button class="icon-btn ${b.status === "no_show" ? "noshow" : ""}"
-            onclick="App.setStatus('${b.id}','${b.status === "no_show" ? "booked" : "no_show"}')">${ic("x",15)} لم يحضر</button>
-          <button class="icon-btn ${b.payment_status === "paid" ? "boarded" : ""}"
-            onclick="App.setPayment('${b.id}','${b.payment_status === "paid" ? "unpaid" : "paid"}')">${ic("cash",15)} ${b.payment_status === "paid" ? "مدفوع" : "تعليم مدفوع"}</button>` : ""}
+            onclick="App.setStatus('${b.id}','${b.status === "no_show" ? "booked" : "no_show"}')">${ic("x",15)} لم يحضر</button>` : ""}
       </div>
     </div>
   </article>`;
@@ -625,15 +613,15 @@ function listToolbar(bookings, dateKey) {
       ${[["all", "الكل"], ["male", "ذكور"], ["female", "إناث"]].map(([v, l]) =>
         `<button class="chip ${S.gender === v ? "on" : ""}" onclick="App.setGender('${v}')">${l}<span class="count">${v === "all" ? seatsOf(all) : seatsOf(all.filter((b) => b.gender === v))}</span></button>`).join("")}
     </div>
+    <div class="sort-label">${ic("pin",15)} فرز الحاجزين حسب:</div>
+    <div class="chips sort-chips">
+      ${[["dropoff", "مكان النزول في إدلب"], ["pickup", "مكان الصعود"], ["gender", "ذكور / إناث"], ["name", "الاسم"], ["time", "وقت الحجز"]]
+        .map(([v, l]) => `<button class="chip ${S.sort === v ? "on" : ""}" onclick="App.setSort('${v}')">${l}</button>`).join("")}
+    </div>
     <div class="toolbar-row">
       <input class="input" type="search" placeholder="بحث بالاسم أو الهاتف…" value="${esc(S.search)}"
              oninput="App.setSearch(this.value)">
-      <select class="input" style="max-width:185px" onchange="App.setSort(this.value)" aria-label="الفرز">
-        ${[["dropoff", "فرز: مكان النزول"], ["pickup", "فرز: مكان الانطلاق"], ["gender", "فرز: ذكور/إناث"], ["name", "فرز: الاسم"], ["time", "فرز: وقت الحجز"]]
-          .map(([v, l]) => `<option value="${v}" ${S.sort === v ? "selected" : ""}>${l}</option>`).join("")}
-      </select>
     </div>
-    ${cashHtml(all)}
     <div class="toolbar-row">
       <button class="btn ghost sm" style="flex:1" onclick="App.exportExcel()">${ic("download",15)} تصدير Excel</button>
       <button class="btn ghost sm" style="flex:1" onclick="App.exportPdf()">${ic("file",15)} تصدير PDF</button>
@@ -659,6 +647,7 @@ async function viewDriver() {
   const bookings = await enrichPrices(await DB.bookingsForDate(S.driverDate, { driverOnly: true }));
   const vehicleNames = [...new Set(bookings.map((b) => b.trip && b.trip.vehicle_name).filter(Boolean))];
   shell("ركاب الغد", `${DB.user.full_name}${vehicleNames.length ? " · " + vehicleNames.join("، ") : ""} — قائمتك مفروزة جاهزة قبل الانطلاق`, `
+    <button class="btn coral block" onclick="App.driverTripForm()">${ic("bell",17)} رحلة إضافية بأي وقت + إرسال إشعار للمستخدمين</button>
     ${listToolbar(bookings, "driverDate")}
     <div class="section-title"><h2>${U.fmtDate(S.driverDate)}</h2>
       <span class="badge ok">${S.currentList.length} حجزاً</span></div>
@@ -667,66 +656,56 @@ async function viewDriver() {
 }
 
 /* ============================ المدير ============================ */
-function setupChecklist({ vehicles, users, settings, trips }) {
-  const items = [];
-  vehicles.filter((v) => v.is_active && v.capacity == null)
-    .forEach((v) => items.push(`سعة ${v.name} لم تُضبط بعد — الحجز عليها مغلق حتى ضبطها`));
-  vehicles.filter((v) => v.is_active && !v.driver_name)
-    .forEach((v) => items.push(`سائق ${v.name} لم يُحدد بعد`));
-  vehicles.filter((v) => v.is_active && v.driver_name && !v.driver_id)
-    .forEach((v) => items.push(`حساب ${v.driver_name} (${v.name}) غير مربوط بعد — يدخل بـ Google ثم رقِّه إلى سائق واربطه من «المركبات»`));
-  if (settings.seat_price == null) items.push("سعر المقعد لم يحدده المدير بعد");
-  if (settings.seat_price != null && !settings.price_scope)
-    items.push("نطاق السعر غير محدد بعد (اتجاه واحد أم ذهاب وعودة؟)");
-  const tomorrowTrips = trips.filter((t) => t.trip_date === U.tomorrow());
-  if (!tomorrowTrips.length) items.push("رحلات الغد لم تُنشأ بعد — استخدم زر «إنشاء رحلات الغد»");
-  items.push("غير محدد بعد ولا يُفترض: أيام التشغيل الأسبوعية ومواعيد العودة الإضافية الدقيقة");
-  return items;
-}
-
 async function viewAdmin() {
-  const [trips, bookingsRaw, users, vehicles, settings] = await Promise.all([
-    DB.listTrips(S.adminDate), DB.bookingsForDate(S.adminDate), DB.listUsers(),
-    DB.listVehicles(), DB.getSettings()]);
-  const bookings = await enrichPrices(bookingsRaw);
-  const tomorrowTrips = S.adminDate === U.tomorrow() ? trips : await DB.listTrips(U.tomorrow());
+  const tmr = U.tomorrow();
+  const [trips, bookings, settings] = await Promise.all([
+    DB.listTrips(tmr), DB.bookingsForDate(tmr), DB.getSettings()]);
+  trips.forEach((t) => (S.tripsCache[t.id] = t));
   const seats = bookings.reduce((sum, b) => sum + b.seats, 0);
   const capKnown = trips.filter((t) => t.capacity != null);
   const totalCap = capKnown.reduce((sum, t) => sum + t.capacity, 0);
+  const latest = bookings.slice()
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 5);
   const byDropoff = {};
   bookings.forEach((b) => { byDropoff[b.dropoff_name] = (byDropoff[b.dropoff_name] || 0) + b.seats; });
-  const byVehicle = {};
-  bookings.forEach((b) => {
-    const k = (b.trip && b.trip.vehicle_name) || "مركبة غير مسندة";
-    byVehicle[k] = (byVehicle[k] || 0) + b.seats;
-  });
-  const checklist = setupChecklist({ vehicles, users, settings, trips: tomorrowTrips });
-  shell("لوحة المدير", "الفحام للنقل الجامعي — الأسطول والرحلات والدفع النقدي", `
-    <div class="toolbar-row">
-      <label class="small" style="font-weight:800">${ic("calendar",15)} تاريخ الإحصاء</label>
-      <input class="input date-input" type="date" value="${S.adminDate}" onchange="App.setDate('adminDate', this.value)">
-      <button class="btn ghost sm" onclick="App.setDate('adminDate','${U.tomorrow()}')">غداً</button>
-    </div>
-    <button class="btn coral block" onclick="App.generateTomorrow()">${ic("bus",17)} إنشاء رحلات الغد (ذهاب 7:00 + عودة ثابتة 15:00 لكل مركبة)</button>
+  shell("لوحة المدير", "رحلات الغد وحجوزات الطلاب والسائقين", `
     <div class="stats">
-      <div class="stat"><div class="v">${trips.length}</div><div class="l">رحلات ${S.adminDate === U.tomorrow() ? "الغد" : "التاريخ"}</div></div>
+      <div class="stat"><div class="v">${trips.length}</div><div class="l">رحلات الغد</div></div>
       <div class="stat coral"><div class="v">${seats}</div><div class="l">مقعد محجوز</div></div>
-      <div class="stat"><div class="v">${capKnown.length ? Math.max(0, totalCap - seats) : "—"}</div><div class="l">مقعد متاح${capKnown.length < trips.length ? " (سعات ناقصة)" : ""}</div></div>
+      <div class="stat"><div class="v">${capKnown.length ? Math.max(0, totalCap - seats) : "—"}</div><div class="l">مقعد متبقٍّ</div></div>
       <div class="stat male"><div class="v">${bookings.filter((b) => b.gender === "male").reduce((sum, b) => sum + b.seats, 0)}</div><div class="l">ذكور</div></div>
       <div class="stat female"><div class="v">${bookings.filter((b) => b.gender === "female").reduce((sum, b) => sum + b.seats, 0)}</div><div class="l">إناث</div></div>
-      <div class="stat"><div class="v">${vehicles.filter((v) => v.is_active).length}</div><div class="l">مركبة نشطة</div></div>
+      <div class="stat"><div class="v">${bookings.length}</div><div class="l">حجز للغد</div></div>
     </div>
-    ${cashHtml(bookings)}
     <div class="card">
-      <div class="section-title"><h2>${ic("settings",17)} نواقص الإعداد</h2><span class="badge warn">${checklist.length}</span></div>
-      ${checklist.map((x) => `<div class="row-item"><span class="warn-ic">${ic("alert", 17)}</span><span class="grow">${esc(x)}</span></div>`).join("")}
+      <div class="section-title"><h2>${ic("bus",16)} رحلات الغد الثابتة والإضافية</h2>
+        <button class="btn ghost sm" onclick="App.go('adminTrips')">كل الرحلات</button></div>
+      ${trips.length ? trips.map((t) => `<div class="row-item">
+        <span class="veh-ic">${ic("bus",20)}</span>
+        <span class="grow"><b>${U.dirLabel(t.direction)} · ${U.fmtTime(t.depart_time)}</b>${t.is_extra ? ` <span class="badge coral">إضافية</span>` : ""}<br>
+        <span class="small muted">${esc(t.vehicle_name || "مركبة غير مسندة")} · ${esc(t.driver_name || "السائق لم يُحدد بعد")} ·
+        ${t.capacity == null ? "السعة لم تُحدد بعد" : `محجوز ${t.booked_seats || 0} من ${t.capacity}`}</span></span>
+        <button class="btn ghost sm" onclick="App.notifyTrip('${t.id}')">${ic("bell",14)} إشعار</button>
+      </div>`).join("") : `<p class="muted">لا رحلات غداً بعد.</p>`}
+    </div>
+    <div class="card">
+      <div class="section-title"><h2>${ic("ticket",16)} آخر حجوزات الغد</h2>
+        <button class="btn ghost sm" onclick="App.go('adminBookings')">كل الحجوزات</button></div>
+      ${latest.length ? latest.map((b) => `<div class="row-item">
+        <div class="p-avatar ${b.gender}" style="width:42px;height:42px">${esc((b.passenger_name || "؟")[0])}</div>
+        <span class="grow"><b>${esc(b.passenger_name)}</b> · ${b.seats} مقعد<br>
+        <span class="small muted">${esc(b.pickup_name)} ← ${esc(b.dropoff_name)} ·
+        ${b.trip ? U.dirLabel(b.trip.direction) + " " + U.fmtTime(b.trip.depart_time) : ""}</span></span>
+        ${b.phone ? `<a class="icon-btn wa" href="${U.waLink(b.phone)}" target="_blank" rel="noopener" aria-label="واتساب">${ic("whatsapp",16)}</a>` : ""}
+      </div>`).join("") : `<p class="muted">لا حجوزات للغد بعد.</p>`}
+      ${Object.keys(byDropoff).length ? `<div class="section-title" style="margin-top:.8rem"><h2>${ic("pin",15)} حسب مكان النزول</h2></div>
+      ${Object.entries(byDropoff).sort((a, b) => b[1] - a[1]).map(([k, v]) => `
+        <div class="row-item"><span class="grow">${esc(k)}</span><span class="badge ok">${v} مقعداً</span></div>`).join("")}` : ""}
     </div>
     <form class="card" onsubmit="return App.saveSettings(event)">
-      <div class="section-title"><h2>${ic("cash",15)} سعر المقعد (الدفع نقداً)</h2>
+      <div class="section-title"><h2>${ic("tag",16)} سعر المقعد</h2>
         ${settings.seat_price == null ? `<span class="badge warn">لم يُحدد بعد</span>` : ""}</div>
-      <p class="small muted">لا سعر ثابت معتمد؛ أنت تحدده هنا ويظهر للطالب قبل تأكيد الحجز.
-      اتركه فارغاً إن لم يُقرر بعد، واترك النطاق «غير محدد» إن لم يُحسم.</p>
-      <div class="grid2">
+      <div class="grid2" style="margin-top:.7rem">
         <div class="field"><label for="set-price">السعر العام للمقعد (ل.س)</label>
           <input class="input" type="number" id="set-price" min="0" step="500"
                  value="${settings.seat_price ?? ""}" placeholder="غير محدد بعد"></div>
@@ -739,29 +718,9 @@ async function viewAdmin() {
       </div>
       <button class="btn block">حفظ السعر</button>
     </form>
-    <div class="card">
-      <div class="section-title"><h2>${ic("van",15)} الأسطول</h2><span class="badge ok">سعة إجمالية تقريبية 100 راكب</span></div>
-      ${vehicles.map((v) => `<div class="row-item">
-        <span class="veh-ic">${ic(v.type === "bus" ? "bus" : "van", 22)}</span>
-        <span class="grow"><b>${esc(v.name)}</b> · ${esc(v.driver_name || "السائق لم يُحدد بعد")}<br>
-        <span class="small muted">${v.capacity == null ? "السعة لم تُحدد بعد" : `السعة ${v.capacity} مقعداً${DB.demo ? " (تجريبية للمعاينة)" : ""}`}
-        · ${v.driver_id ? "حساب السائق مربوط ✓" : "حساب السائق غير مربوط"}${v.is_active ? "" : " · موقوفة"}</span></span>
-        <button class="btn ghost sm" onclick="App.go('vehicles')">إدارة</button>
-      </div>`).join("")}
-    </div>
-    <div class="card">
-      <div class="section-title"><h2>${ic("ticket",16)} ركاب كل مركبة (${U.fmtDate(S.adminDate)})</h2></div>
-      ${Object.entries(byVehicle).sort((a, b) => b[1] - a[1]).map(([k, v]) => `
-        <div class="row-item"><span class="grow">${esc(k)}</span><span class="badge ok">${v} مقعداً</span></div>`).join("")
-        || `<p class="muted">لا حجوزات في هذا التاريخ.</p>`}
-      <div class="section-title" style="margin-top:1rem"><h2>${ic("pin",15)} حسب مكان النزول</h2></div>
-      ${Object.entries(byDropoff).sort((a, b) => b[1] - a[1]).map(([k, v]) => `
-        <div class="row-item"><span class="grow">${esc(k)}</span><span class="badge ok">${v} مقعداً</span></div>`).join("")
-        || `<p class="muted">لا حجوزات في هذا التاريخ.</p>`}
-    </div>
     <div class="grid2">
-      <button class="btn ghost" onclick="App.editTrip()">${ic("plus",15)} رحلة إضافية / عودة متغيرة</button>
-      <button class="btn ghost" onclick="App.go('adminBookings')">${ic("ticket",16)} كل الحجوزات والتصدير</button>
+      <button class="btn ghost" onclick="App.editTrip()">${ic("plus",15)} رحلة إضافية</button>
+      <button class="btn ghost" onclick="App.go('users')">${ic("users",16)} المستخدمون</button>
     </div>
   `);
 }
@@ -770,10 +729,7 @@ async function viewVehicles() {
   const [vehicles, users] = await Promise.all([DB.listVehicles(), DB.listUsers()]);
   const drivers = users.filter((u) => u.role === "driver" || u.role === "admin");
   S.vehiclesCache = vehicles;
-  shell("المركبات والسائقون", "باص وثلاثة سرافيس — سعة إجمالية تقريبية 100 راكب", `
-    <p class="small muted" style="margin:0">سعة كل مركبة على حدة غير محددة بعد؛ اضبطها هنا.
-    قبل ضبطها يظهر للطالب «السعة لم تُحدد بعد» ولا يُفتح الحجز على رحلاتها.
-    اربط حساب كل سائق بعد دخوله بـ Google وترقيته إلى «سائق» من المستخدمين.</p>
+  shell("المركبات والسائقون", "اضبط السعة واربط حساب كل سائق بمركبته", `
     ${vehicles.map((v) => `<form class="card" onsubmit="return App.submitVehicle(event,'${v.id}')">
       <div class="section-title">
         <h2>${ic(v.type === "bus" ? "bus" : "van", 22)} ${esc(v.name)}</h2>
@@ -808,15 +764,14 @@ async function viewVehicles() {
 async function viewAdminTrips() {
   const trips = await DB.listTrips(S.adminDate);
   trips.forEach((t) => (S.tripsCache[t.id] = t));
-  shell("إدارة الرحلات", "ذهاب 7:00 وعودة ثابتة 15:00، وعودات إضافية متغيرة يدوياً", `
-    <button class="btn coral block" onclick="App.generateTomorrow()">${ic("bus",17)} إنشاء رحلات الغد لكل المركبات</button>
+  shell("إدارة الرحلات", "الثابتة 7:00 و15:00 تُنشأ تلقائياً — هنا الإضافية فقط", `
     <div class="toolbar-row">
       <input class="input date-input" type="date" value="${S.adminDate}" onchange="App.setDate('adminDate', this.value)">
       <button class="btn ghost sm" onclick="App.setDate('adminDate','${U.tomorrow()}')">غداً</button>
       <button class="btn coral sm" style="margin-inline-start:auto" onclick="App.editTrip()">${ic("plus",15)} رحلة إضافية</button>
     </div>
     ${trips.length ? trips.map((t) => tripCard(t, { admin: true })).join("")
-      : `<div class="card empty"><span class="big">${ic("bus", 42)}</span>لا رحلات في هذا التاريخ — أنشئ أول رحلة.</div>`}
+      : `<div class="card empty"><span class="big">${ic("bus", 42)}</span>لا رحلات في هذا التاريخ.</div>`}
   `);
 }
 
@@ -860,23 +815,58 @@ async function viewLocations() {
 
 async function viewUsers() {
   const [users, vehicles] = await Promise.all([DB.listUsers(), DB.listVehicles().catch(() => [])]);
+  S.usersCache = users;
   const vehicleOf = (u) => vehicles.find((v) => v.driver_id === u.id);
-  shell("المستخدمون والأدوار", "رقِّ أي حساب إلى سائق أو مدير", `
+  shell("المستخدمون", "تعديل البيانات وكلمة المرور والحذف والواتساب", `
     <div class="card">
-      ${users.map((u) => `<div class="row-item">
-        <div class="p-avatar ${u.gender}" style="width:44px;height:44px">${esc((u.full_name || "؟")[0])}</div>
+      ${users.map((u) => `<div class="row-item user-row">
+        <div class="p-avatar ${u.gender || ""}" style="width:44px;height:44px">${esc((u.full_name || "؟")[0])}</div>
         <span class="grow"><b>${esc(u.full_name)}</b>
+          <span class="badge ok">${U.roleLabel(u.role)}</span>
           ${u.gender ? `<span class="badge ${u.gender}">${U.genderLabel(u.gender)}</span>` : `<span class="badge warn">ملف غير مكتمل</span>`}<br>
           <span class="small muted num">${u.phone ? U.displayPhone(u.phone) : "بدون هاتف بعد"}</span>
           ${vehicleOf(u) ? `<br><span class="small muted">${ic("van",15)} سائق ${esc(vehicleOf(u).name)}</span>` : ""}</span>
-        ${u.phone ? `<a class="icon-btn" href="${U.telLink(u.phone)}">${ic("phone", 15)}</a>` : ""}
-        <select class="input" style="width:118px;padding:.5rem" onchange="App.setRole('${u.id}', this.value)"
-                ${u.id === DB.user.id ? "disabled title='لا تغيّر دورك'" : ""}>
-          ${[["passenger", "راكب"], ["driver", "سائق"], ["admin", "مدير"]]
-            .map(([v, l]) => `<option value="${v}" ${u.role === v ? "selected" : ""}>${l}</option>`).join("")}
-        </select>
+        <span class="user-actions">
+          ${u.phone ? `<a class="icon-btn wa" href="${U.waLink(u.phone)}" target="_blank" rel="noopener" title="واتساب" aria-label="واتساب ${esc(u.full_name)}">${ic("whatsapp",17)}</a>` : ""}
+          <button class="icon-btn" onclick="App.editUser('${u.id}')" title="تعديل البيانات وكلمة المرور" aria-label="تعديل ${esc(u.full_name)}">${ic("pencil",16)}</button>
+          ${u.id !== DB.user.id ? `<button class="icon-btn noshow" onclick="App.deleteUser('${u.id}')" title="حذف المستخدم" aria-label="حذف ${esc(u.full_name)}">${ic("trash",16)}</button>` : ""}
+        </span>
       </div>`).join("")}
     </div>
+  `);
+}
+
+function userForm(u) {
+  openSheet(`
+    <h2>${ic("user",20)} تعديل مستخدم</h2>
+    <p class="sub">${esc(u.full_name)} — البيانات والدور وكلمة المرور.</p>
+    <form onsubmit="return App.submitUser(event,'${u.id}')">
+      <div class="field"><label>الاسم الكامل</label>
+        <input class="input" id="u-name" required value="${esc(u.full_name)}"></div>
+      <div class="field"><label>رقم الهاتف</label>
+        <input class="input" id="u-phone" dir="ltr" inputmode="tel" value="${u.phone ? U.displayPhone(u.phone) : ""}" placeholder="09xxxxxxxx"></div>
+      <div class="grid2">
+        <div class="field"><label>الجنس</label>
+          <div class="seg" id="u-gender">
+            <button type="button" class="${u.gender === "male" ? "on" : ""}" data-g="male" onclick="App.pickGender(this)">ذكر</button>
+            <button type="button" class="${u.gender === "female" ? "on" : ""}" data-g="female" onclick="App.pickGender(this)">أنثى</button>
+          </div></div>
+        <div class="field"><label>الدور</label>
+          <select class="input" id="u-role" ${u.id === DB.user.id ? "disabled" : ""}>
+            ${[["passenger","راكب"],["driver","سائق"],["admin","مدير"]]
+              .map(([v,l]) => `<option value="${v}" ${u.role === v ? "selected" : ""}>${l}</option>`).join("")}
+          </select></div>
+      </div>
+      <button class="btn block">حفظ البيانات</button>
+    </form>
+    ${u.id !== DB.user.id ? `
+    <form onsubmit="return App.submitUserPassword(event,'${u.id}')" style="margin-top:1.1rem">
+      <div class="field"><label>كلمة مرور جديدة للمستخدم</label>
+        <input class="input" id="u-pass" type="password" dir="ltr" minlength="8" required
+               autocomplete="new-password" placeholder="8 أحرف على الأقل">
+        <span class="hint">تتغيّر فوراً وتُلغى جلساته الحالية، فيدخل بها مع بريده.</span></div>
+      <button class="btn ghost block">${ic("lock",16)} تعيين كلمة المرور</button>
+    </form>` : ""}
   `);
 }
 
@@ -915,7 +905,6 @@ function viewProfile() {
       </button>
     </div>
     <button class="btn danger block lg" onclick="App.signOut()">${ic("logout", 18)} تسجيل الخروج</button>
-    <p class="small muted" style="text-align:center">الفحام للنقل الجامعي | Fahham · الإصدار 2.1.1 · ${devCredit}</p>
   `);
 }
 
@@ -945,6 +934,50 @@ function viewDevContact() {
   `);
 }
 
+
+/* ============================ الإشعارات ============================ */
+function viewNotifications() {
+  const list = S.notifications;
+  const canAsk = "Notification" in window && Notification.permission === "default";
+  shell("الإشعارات", "رحلات أعلنها السائقون — اضغط للحجز", `
+    ${canAsk ? `<button class="btn ghost block" onclick="App.askBrowserNotifications()">${ic("bell",16)} تفعيل إشعارات المتصفح عند فتح التطبيق</button>` : ""}
+    ${list.length ? list.map((n) => `
+      <button class="card notif ${n.read || n.created_by === DB.user.id ? "" : "unread"}" onclick="App.openNotification('${n.id}')">
+        <span class="menu-ic">${ic("bell",20)}</span>
+        <span class="menu-txt"><b>${esc(n.title)}</b><small>${esc(n.body)}</small>
+        <small>${new Date(n.created_at).toLocaleString("ar-SY", { dateStyle: "medium", timeStyle: "short" })}</small></span>
+        ${n.read || n.created_by === DB.user.id ? "" : `<span class="dot dot-red"></span>`}
+      </button>`).join("")
+      : `<div class="card empty"><span class="big">${ic("bell",42)}</span>لا إشعارات بعد.</div>`}
+    ${S.unread ? `<button class="btn ghost block" onclick="App.markAllRead()">تعليم الكل كمقروء</button>` : ""}
+  `);
+}
+
+function driverTripForm() {
+  const now = new Date(Date.now() + 60 * 60000);
+  const hhmm = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
+  openSheet(`
+    <h2>${ic("bell",20)} رحلة إضافية وإشعار</h2>
+    <p class="sub">حدّد وقت رحلة مركبتك واتجاهها، وسيصل إشعار لكل المستخدمين داخل التطبيق.</p>
+    <form onsubmit="return App.submitDriverTrip(event)">
+      <div class="field"><label>اليوم</label>
+        <div class="seg" id="d-date">
+          <button type="button" class="on" data-g="${U.today()}" onclick="App.pickGender(this)">اليوم</button>
+          <button type="button" data-g="${U.tomorrow()}" onclick="App.pickGender(this)">غداً</button>
+        </div></div>
+      <div class="field"><label>الاتجاه</label>
+        <div class="seg" id="d-dir">
+          <button type="button" data-g="bilyon_idlib" onclick="App.pickGender(this)">بليون ← إدلب</button>
+          <button type="button" class="on" data-g="idlib_bilyon" onclick="App.pickGender(this)">إدلب ← بليون</button>
+        </div></div>
+      <div class="field"><label>وقت الانطلاق</label>
+        <input class="input" type="time" id="d-time" required value="${hhmm}"></div>
+      <div class="field"><label>ملاحظة (اختيارية)</label>
+        <input class="input" id="d-note" placeholder="مثال: عودة بعد انتهاء المحاضرات"></div>
+      <button class="btn coral block" id="d-btn">${ic("bell",17)} إنشاء الرحلة وإرسال إشعار للمستخدمين</button>
+    </form>`);
+}
+
 /* ============================ أوراق سفلية (نماذج) ============================ */
 function openSheet(html) {
   document.getElementById("sheet-root").innerHTML = `
@@ -967,8 +1000,7 @@ async function tripForm(trip) {
     : U.defaultClose(t.trip_date);
   openSheet(`
     <h2>${trip ? "تعديل رحلة" : "رحلة إضافية / عودة متغيرة"}</h2>
-    <p class="sub">الذهاب المعتمد 7:00 (وصول متوقع 8:00) والعودة الثابتة 15:00 تُنشآن بزر «إنشاء رحلات الغد».
-    هنا تضيف العودات الإضافية المتغيرة أو تعدّل رحلة. الإغلاق الافتراضي منتصف ليل بداية يوم الرحلة.</p>
+    <p class="sub">الثابتة 7:00 و15:00 تُنشأ تلقائياً. هنا رحلة إضافية أو تعديل رحلة.</p>
     <form onsubmit="return App.submitTrip(event,'${trip ? trip.id : ""}')">
       <div class="grid2">
         <div class="field"><label>التاريخ</label>
@@ -1242,7 +1274,7 @@ const App = {
       if (bookingId) await DB.updateBooking(bookingId, payload);
       else await DB.book(S.tripsCache[tripId], payload);
       closeSheet();
-      toast(bookingId ? "حُفظ تعديل حجزك" : "تم حجز مقعدك بنجاح — الدفع نقداً للسائق");
+      toast(bookingId ? "حُفظ تعديل حجزك" : "تم حجز مقعدك بنجاح");
       S.view = "my"; render();
     } catch (e) { fail(e); btn.disabled = false; btn.textContent = bookingId ? "حفظ تعديل الحجز" : "تأكيد الحجز"; }
     return false;
@@ -1254,20 +1286,86 @@ const App = {
   async setStatus(id, status) {
     try { await DB.setBookingStatus(id, status); render(); } catch (e) { fail(e); }
   },
-  async setPayment(id, paymentStatus) {
+
+  driverTripForm() { driverTripForm(); },
+  async submitDriverTrip(ev) {
+    ev.preventDefault();
+    const btn = document.getElementById("d-btn");
+    btn.disabled = true; btn.textContent = "جارٍ الإنشاء والإرسال…";
     try {
-      await DB.setPaymentStatus(id, paymentStatus);
-      toast(paymentStatus === "paid" ? "عُلّم مدفوعاً نقداً" : "أُعيد إلى غير مدفوع");
+      await DB.driverCreateTrip({
+        trip_date: segValue("d-date") || U.today(),
+        depart_time: document.getElementById("d-time").value,
+        direction: segValue("d-dir") || "idlib_bilyon",
+        note: document.getElementById("d-note").value.trim(),
+      });
+      closeSheet();
+      toast("أُنشئت الرحلة وأُرسل الإشعار للمستخدمين");
+      S.driverDate = segValue("d-date") || U.today();
+      render();
+    } catch (e) { fail(e); btn.disabled = false; btn.textContent = "إنشاء الرحلة وإرسال إشعار للمستخدمين"; }
+    return false;
+  },
+  async notifyTrip(id) {
+    if (!confirm("إرسال إشعار لكل المستخدمين عن هذه الرحلة؟")) return;
+    try { await DB.notifyTrip(id); toast("أُرسل الإشعار للمستخدمين"); render(); }
+    catch (e) { fail(e); }
+  },
+  async openNotification(id) {
+    const n = S.notifications.find((x) => x.id === id);
+    try { await DB.markNotificationRead(id); } catch (e) { console.warn(e); }
+    S.view = "trips";
+    await render();
+    if (n && n.trip_id && S.tripsCache[n.trip_id]) {
+      const t = S.tripsCache[n.trip_id];
+      if (!U.isClosed(t) && t.capacity != null) await bookingSheet(t);
+    }
+  },
+  async markAllRead() {
+    try {
+      await DB.markAllNotificationsRead(S.notifications.filter((n) => !n.read).map((n) => n.id));
       render();
     } catch (e) { fail(e); }
   },
-  async generateTomorrow() {
+  async askBrowserNotifications() {
     try {
-      const created = await DB.generateTomorrowTrips();
-      toast(created ? `أُنشئت ${created} رحلة لغداً` : "رحلات الغد موجودة أصلاً — لا تكرار");
-      S.adminDate = U.tomorrow();
-      if (S.view === "admin") render(); else { S.view = "adminTrips"; render(); }
+      const r = await Notification.requestPermission();
+      toast(r === "granted" ? "فُعّلت إشعارات المتصفح" : "لم تُفعّل إشعارات المتصفح", r !== "granted");
+      render();
     } catch (e) { fail(e); }
+  },
+  editUser(id) { const u = S.usersCache.find((x) => x.id === id); if (u) userForm(u); },
+  async submitUser(ev, id) {
+    ev.preventDefault();
+    const rawPhone = document.getElementById("u-phone").value.trim();
+    const phone = rawPhone ? U.normPhone(rawPhone) : null;
+    if (rawPhone && !phone) { toast("رقم الهاتف غير صحيح", true); return false; }
+    const roleEl = document.getElementById("u-role");
+    try {
+      await DB.adminUpdateUser(id, {
+        full_name: document.getElementById("u-name").value.trim(),
+        phone, gender: segValue("u-gender") || null,
+        role: roleEl.disabled ? DB.user.role : roleEl.value,
+      });
+      closeSheet(); toast("حُفظت بيانات المستخدم"); render();
+    } catch (e) { fail(e); }
+    return false;
+  },
+  async submitUserPassword(ev, id) {
+    ev.preventDefault();
+    const password = document.getElementById("u-pass").value;
+    if (password.length < 8) { toast("كلمة المرور 8 أحرف على الأقل", true); return false; }
+    try {
+      await DB.adminSetUserPassword(id, password);
+      closeSheet(); toast("عُيّنت كلمة المرور الجديدة للمستخدم");
+    } catch (e) { fail(e); }
+    return false;
+  },
+  async deleteUser(id) {
+    const u = S.usersCache.find((x) => x.id === id);
+    if (!confirm(`حذف حساب ${u ? u.full_name : "المستخدم"} نهائياً؟\nستبقى حجوزاته السابقة في القوائم دون حساب.`)) return;
+    try { await DB.adminDeleteUser(id); toast("حُذف حساب المستخدم"); render(); }
+    catch (e) { fail(e); }
   },
   async saveSettings(ev) {
     ev.preventDefault();
@@ -1347,6 +1445,7 @@ const App = {
       booking_close_at: new Date(document.getElementById("t-close").value).toISOString(),
       notes: document.getElementById("t-notes").value.trim(),
       status: id ? (S.tripsCache[id]?.status || "open") : "open",
+      is_extra: id ? !!S.tripsCache[id]?.is_extra : true,
     };
     try {
       await DB.saveTrip(trip); closeSheet();
@@ -1387,9 +1486,6 @@ const App = {
     if (!confirm("حذف هذه النقطة نهائياً؟")) return;
     try { await DB.deleteLocation(id); closeSheet(); toast("حُذفت النقطة"); render(); } catch (e) { fail(e); }
   },
-  async setRole(id, role) {
-    try { await DB.setRole(id, role); toast(`أصبح دوره: ${U.roleLabel(role)} ✓`); } catch (e) { fail(e); render(); }
-  },
   async saveProfile(ev) {
     ev.preventDefault();
     try {
@@ -1416,4 +1512,11 @@ window.App = App;
     if (DB.user) S.view = { passenger: "trips", driver: "driver", admin: "admin" }[DB.user.role] || "trips";
   } catch (e) { console.error(e); }
   render();
+  /* تحديث عدّاد الإشعارات دورياً أثناء فتح التطبيق */
+  setInterval(async () => {
+    if (!DB.user || document.hidden) return;
+    const before = S.unread;
+    await refreshNotifications().catch(() => {});
+    if (S.unread !== before && S.view !== "notifications") render();
+  }, 60000);
 })();
