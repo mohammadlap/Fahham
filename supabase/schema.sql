@@ -309,10 +309,10 @@ create unique index if not exists trips_vehicle_slot_unique
 -- بذرة الأسطول المعتمد (لا تستبدل سعة أو ربط حساب ضبطه المدير لاحقاً)
 -- ---------------------------------------------------------------------
 insert into public.vehicles (name, type, driver_name, capacity, sort_order) values
-  ('الباص',           'bus',     'عبد الرؤوف فحام', null, 1),
-  ('السرفيس الأول',   'service', 'محمود فحام',      null, 2),
-  ('السرفيس الثاني',  'service', 'عبد الكريم فحام', null, 3),
-  ('السرفيس الثالث',  'service', '',                null, 4)
+  ('الباص',           'bus',     'عبد الرؤوف فحام', 40, 1),
+  ('السرفيس الأول',   'service', 'محمود فحام',      20, 2),
+  ('السرفيس الثاني',  'service', 'عبد الكريم فحام', 20, 3),
+  ('السرفيس الثالث',  'service', '',                20, 4)
 on conflict (name) do nothing;
 
 -- ---------------------------------------------------------------------
@@ -1202,3 +1202,12 @@ grant execute on function public.driver_create_trip(date, time, text, text) to a
 grant select on public.locations, public.vehicles, public.app_settings, public.trips to anon, authenticated;
 grant select, insert, update, delete on public.profiles, public.bookings, public.notifications, public.notification_reads to authenticated;
 grant insert, update, delete on public.locations, public.vehicles, public.app_settings, public.trips to authenticated;
+
+
+-- سعات افتراضية مضبوطة تلقائياً (الباص 40، كل سرفيس 20) مع بقاء
+-- إمكانية تعديلها من المدير أو من سائق المركبة نفسه.
+update public.vehicles set capacity = case when type='bus' then 40 else 20 end
+where capacity is null;
+drop policy if exists vehicles_driver_update on public.vehicles;
+create policy vehicles_driver_update on public.vehicles for update
+  using (driver_id = auth.uid()) with check (driver_id = auth.uid());

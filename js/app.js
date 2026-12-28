@@ -642,9 +642,18 @@ async function enrichPrices(bookings) {
   return bookings;
 }
 async function viewDriver() {
-  const bookings = await enrichPrices(await DB.bookingsForDate(S.driverDate, { driverOnly: true }));
+  const [bookings, vehicles] = await Promise.all([
+    enrichPrices(await DB.bookingsForDate(S.driverDate, { driverOnly: true })),
+    DB.listVehicles().catch(() => [])]);
+  const myVehicles = vehicles.filter((v) => v.driver_id === DB.user.id);
   const vehicleNames = [...new Set(bookings.map((b) => b.trip && b.trip.vehicle_name).filter(Boolean))];
   shell("ركاب الغد", `${DB.user.full_name}${vehicleNames.length ? " · " + vehicleNames.join("، ") : ""} — قائمتك مفروزة جاهزة قبل الانطلاق`, `
+    ${myVehicles.map((v) => `<form class="card" onsubmit="return App.submitMyCapacity(event,'${v.id}')">
+      <div class="section-title"><h2>${ic("bus",16)} ${esc(v.name)} — سعة مركبتك</h2>
+      <span class="badge ok">${v.capacity ?? "—"} مقعداً</span></div>
+      <div class="field"><label>السعة (مقعد)</label>
+        <input class="input" type="number" id="my-cap-${v.id}" min="1" max="100" value="${v.capacity ?? ""}" required></div>
+      <button class="btn block">حفظ السعة</button></form>`).join("")}
     <button class="btn coral block" onclick="App.driverTripForm()">${ic("bell",17)} رحلة إضافية بأي وقت + إرسال إشعار للمستخدمين</button>
     ${listToolbar(bookings, "driverDate")}
     <div class="section-title"><h2>${U.fmtDate(S.driverDate)}</h2>
@@ -1393,6 +1402,16 @@ const App = {
         is_active: document.getElementById(`v-active-${id}`).value === "1",
       });
       toast("حُفظت بيانات المركبة"); render();
+    } catch (e) { fail(e); }
+    return false;
+  },
+  async submitMyCapacity(ev, id) {
+    ev.preventDefault();
+    try {
+      const cap = Number(document.getElementById(`my-cap-${id}`).value);
+      if (!cap || cap < 1 || cap > 100) throw new Error("السعة لازم تكون بين 1 و100 مقعد.");
+      await DB.saveVehicle({ id, capacity: cap });
+      toast("حُفظت سعة مركبتك"); render();
     } catch (e) { fail(e); }
     return false;
   },
