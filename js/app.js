@@ -166,7 +166,7 @@ async function refreshNotifications() {
 }
 function shell(title, sub, mainHtml) {
   $app().innerHTML = `${demoBar()}${hero(title, sub)}<main>${mainHtml}
-    <p class="small muted" style="text-align:center;margin:0">الفحام للنقل الجامعي | Fahham · الإصدار 2.2.3 · ${devCredit}</p>
+    <p class="small muted" style="text-align:center;margin:0">الفحام للنقل الجامعي | Fahham · الإصدار 2.2.4 · ${devCredit}</p>
   </main>${bottomNav()}`;
   window.scrollTo(0, 0);
 }
@@ -279,7 +279,7 @@ function renderAuth() {
       <button class="btn ghost block sm" style="margin-top:.6rem" onclick="App.demoSwitch('new')">
         ${ic("spark", 16)} تجربة أول دخول (شاشة إكمال الملف)</button>
     </div>` : ""}
-    <p class="muted small" style="text-align:center">الفحام للنقل الجامعي | Fahham · الإصدار 2.2.3 · ${devCredit}</p>
+    <p class="muted small" style="text-align:center">الفحام للنقل الجامعي | Fahham · الإصدار 2.2.4 · ${devCredit}</p>
   </div>`;
   window.scrollTo(0, 0);
 }
