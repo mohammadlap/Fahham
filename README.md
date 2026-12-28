@@ -103,7 +103,7 @@ python3 -m http.server 8080
 
 ## إعداد Supabase
 
-المشروع الحي: مرجع `pwocnybmsvdgsizkvrzu` (Frankfurt)، والسكيما في
+المشروع الحي: مرجع `ijzxbzryalfgspwrtlku` (Frankfurt)، والسكيما في
 [`supabase/schema.sql`](supabase/schema.sql) قابلة لإعادة التشغيل على المشروع الحي
 دون حذف بيانات (تضيف `vehicles` و`app_settings` و`locations.zone`
 و`bookings.payment_status` و`trips.vehicle_id/arrive_time` ودوال الحجز/التعديل/
@@ -113,7 +113,7 @@ python3 -m http.server 8080
 1. من **SQL Editor** الصق محتوى `supabase/schema.sql` كاملاً واضغط **Run**.
 2. فعّل الدخول عبر Google (OAuth consent باسم «الفحام للنقل الجامعي»، الصفحة
    الرئيسية و`privacy.html`، نشر Production، وRedirect URI:
-   `https://pwocnybmsvdgsizkvrzu.supabase.co/auth/v1/callback`، ثم مزوّد Google
+   `https://ijzxbzryalfgspwrtlku.supabase.co/auth/v1/callback`، ثم مزوّد Google
    في Supabase وSite/Redirect URLs للموقع و`com.fahham.transport://login-callback`).
 3. `js/config.js` مربوط أصلاً بالمشروع الحي (المفتاح العام publishable؛ الحماية من RLS).
 4. ادخل بـ Google وأكمل ملفك، ثم رقِّ نفسك إلى مدير من SQL Editor:
