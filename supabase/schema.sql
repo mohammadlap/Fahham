@@ -1196,3 +1196,9 @@ revoke all on function public.notify_trip(uuid) from public, anon;
 revoke all on function public.driver_create_trip(date, time, text, text) from public, anon;
 grant execute on function public.notify_trip(uuid) to authenticated;
 grant execute on function public.driver_create_trip(date, time, text, text) to authenticated;
+
+-- منح الوصول عبر Data API (RLS أعلاه هي الحماية الفعلية؛ المشاريع
+-- الجديدة لا تمنح هذه الصلاحيات تلقائياً).
+grant select on public.locations, public.vehicles, public.app_settings, public.trips to anon, authenticated;
+grant select, insert, update, delete on public.profiles, public.bookings, public.notifications, public.notification_reads to authenticated;
+grant insert, update, delete on public.locations, public.vehicles, public.app_settings, public.trips to authenticated;
